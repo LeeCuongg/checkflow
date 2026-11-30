@@ -62,7 +62,13 @@ import type {
 import { ImageViewer } from "./image-viewer"
 import { KeyboardShortcuts } from "./keyboard-shortcuts"
 import { OrderDetailsPanel } from "./order-details-panel"
-import { STORAGE_KEY, DEFAULT_WIDTHS } from "@/constants/review-modal"
+import { DEFAULT_WIDTHS as BASE_DEFAULT_WIDTHS } from "@/constants/review-modal"
+
+// Left column starts at its minimum width (the resize clamp below); users drag it wider if needed.
+// New storage key so widths saved under the old, wider default do not override it.
+const MIN_LEFT_WIDTH = 15
+const DEFAULT_WIDTHS = { ...BASE_DEFAULT_WIDTHS, left: MIN_LEFT_WIDTH }
+const STORAGE_KEY = "review-modal-column-widths-v2"
 import { useOrderReviewPresence } from "@/hooks/use-order-review-presence"
 // import { useGlobalPresence } from "@/hooks/use-global-presence"
 import { PresenceAvatars } from "./presence-avatars"
@@ -211,7 +217,7 @@ export function OrderReviewModal({
       const deltaPercent = (deltaX / containerWidth) * 100
 
       if (isResizing === "left") {
-        const newLeftWidth = Math.max(15, Math.min(35, startWidths.left + deltaPercent))
+        const newLeftWidth = Math.max(MIN_LEFT_WIDTH, Math.min(35, startWidths.left + deltaPercent))
         saveColumnWidths({ ...columnWidths, left: newLeftWidth })
       } else if (isResizing === "right") {
         const newRightWidth = Math.max(20, Math.min(40, startWidths.right - deltaPercent))
@@ -1064,8 +1070,8 @@ export function OrderReviewModal({
                 </div>
               </div>
 
-              {/* Confirm Button */}
-              <div className="flex gap-2">
+              {/* Confirm Button — wraps to one button per row when the column is narrow */}
+              <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={handleConfirm}
                   className="flex-1 bg-green-600 hover:bg-green-700 text-white text-sm py-2 shadow-sm transition-all duration-200 hover:shadow-md"
@@ -1212,7 +1218,7 @@ export function OrderReviewModal({
               )}
 
               {/* Design Error and Customer Change buttons */}
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   onClick={() => handleDirectRepair("design_error")}
                   className="flex-1 bg-red-600 hover:bg-red-700 text-white text-sm py-2 shadow-sm transition-all duration-200 hover:shadow-md"

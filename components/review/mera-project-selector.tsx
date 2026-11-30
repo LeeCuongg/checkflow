@@ -205,13 +205,6 @@ export function MeraProjectSelector({
             {projects.map((p) => renderCard(p.id, p.name, <Database className="h-4 w-4 text-gray-600" />))}
           </div>
         )}
-
-        {ordersLoading && (
-          <div className="flex items-center justify-center py-4">
-            <RefreshCw className="h-5 w-5 animate-spin mr-2" />
-            <span className="text-sm text-gray-600">Loading orders...</span>
-          </div>
-        )}
       </div>
     </Card>
   )

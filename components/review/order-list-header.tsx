@@ -148,6 +148,56 @@ export function OrderListHeader({
     setIsRefreshing(false)
   }
 
+  // Options currently listed in each filter column ("Select all" picks exactly these).
+  const visibleStatuses = filterOptions.statuses.filter((status) => (statusCounts[status] || 0) > 0)
+  const visibleDesigners = filterOptions.designers.filter(
+    (designer) => !showFacetCounts || (designerCounts[designer] || 0) > 0 || filters.designer?.includes(designer),
+  )
+  const visibleProductTypes = filterOptions.productTypes.filter(
+    (type) => !showFacetCounts || (productTypeCounts[type] || 0) > 0 || filters.productType?.includes(type),
+  )
+  const visibleStores = filterOptions.stores.filter(
+    (store) => !showFacetCounts || (storeCounts[store] || 0) > 0 || filters.store?.includes(store),
+  )
+
+  const renderFilterHeader = (
+    title: string,
+    key: "status" | "designer" | "productType" | "store",
+    options: string[],
+    showSelectAll = true,
+  ) => {
+    const selected = filters[key] || []
+    const allSelected = options.length > 0 && options.every((option) => selected.includes(option))
+    return (
+      <div className="flex items-center justify-between mb-3">
+        <span className="block text-sm font-medium text-gray-700">{title}</span>
+        <div className="flex items-center gap-2 text-xs">
+          {showSelectAll && (
+            <>
+              <button
+                type="button"
+                disabled={allSelected || options.length === 0}
+                onClick={() => onFiltersChange({ ...filters, [key]: options })}
+                className="text-blue-600 hover:underline disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed"
+              >
+                Select all
+              </button>
+              <span className="text-gray-300">|</span>
+            </>
+          )}
+          <button
+            type="button"
+            disabled={selected.length === 0}
+            onClick={() => onFiltersChange({ ...filters, [key]: undefined })}
+            className="text-gray-600 hover:underline disabled:text-gray-400 disabled:no-underline disabled:cursor-not-allowed"
+          >
+            Clear all
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <Card className="border-gray-200 shadow-sm">
       <div className="p-6">
@@ -371,10 +421,9 @@ export function OrderListHeader({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {/* Status Filter */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-3">Status</label>
+                {renderFilterHeader("Status", "status", visibleStatuses, false)}
                 <div className="space-y-2">
-                  {filterOptions.statuses
-                    .filter((status) => (statusCounts[status] || 0) > 0)
+                  {visibleStatuses
                     .sort((a, b) => a.localeCompare(b))
                     .map((status) => {
                       const getStatusColor = (status: string) => {
@@ -433,13 +482,9 @@ export function OrderListHeader({
 
               {/* Designer Filter */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-3">Designer</label>
+                {renderFilterHeader("Designer", "designer", visibleDesigners)}
                 <div className="space-y-2 max-h-[28rem] overflow-y-auto">
-                  {filterOptions.designers
-                    .filter(
-                      (designer) =>
-                        !showFacetCounts || (designerCounts[designer] || 0) > 0 || filters.designer?.includes(designer),
-                    )
+                  {visibleDesigners
                     .sort((a, b) => {
                       if (a === "[Blank]") return -1
                       if (b === "[Blank]") return 1
@@ -482,13 +527,9 @@ export function OrderListHeader({
 
               {/* Product Type Filter */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-3">Product Type</label>
+                {renderFilterHeader("Product Type", "productType", visibleProductTypes)}
                 <div className="space-y-2 max-h-[28rem] overflow-y-auto">
-                  {filterOptions.productTypes
-                    .filter(
-                      (type) =>
-                        !showFacetCounts || (productTypeCounts[type] || 0) > 0 || filters.productType?.includes(type),
-                    )
+                  {visibleProductTypes
                     .sort((a, b) => a.localeCompare(b))
                     .map((type) => (
                       <label
@@ -522,12 +563,9 @@ export function OrderListHeader({
 
               {/* Store Filter */}
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-3">Store</label>
+                {renderFilterHeader("Store", "store", visibleStores)}
                 <div className="space-y-2 max-h-[28rem] overflow-y-auto">
-                  {filterOptions.stores
-                    .filter(
-                      (store) => !showFacetCounts || (storeCounts[store] || 0) > 0 || filters.store?.includes(store),
-                    )
+                  {visibleStores
                     .sort((a, b) => a.localeCompare(b))
                     .map((store) => (
                       <label

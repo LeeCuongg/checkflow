@@ -43,8 +43,28 @@ const DEFAULT_SETTINGS: FloatSettings = {
   y: 100,
   width: 600,
   height: 400,
-  backgroundMode: "transparent",
+  backgroundMode: "pattern",
   zoom: 1,
+}
+
+const PATTERN_DEFAULT_MIGRATION_KEY = "orderReviewFloatPatternDefault"
+
+// The default background used to be "transparent" and was written to localStorage on first
+// open, so switch those saved values to the new checkerboard default once. Later choices stick.
+function migrateSavedBackgroundToPattern() {
+  try {
+    if (localStorage.getItem(PATTERN_DEFAULT_MIGRATION_KEY)) return
+    localStorage.setItem(PATTERN_DEFAULT_MIGRATION_KEY, "1")
+    const saved = localStorage.getItem(FLOAT_SETTINGS_KEY)
+    if (!saved) return
+    const allSettings: FloatSettingsByProductType = JSON.parse(saved)
+    for (const settings of Object.values(allSettings)) {
+      if (settings.backgroundMode === "transparent") settings.backgroundMode = "pattern"
+    }
+    localStorage.setItem(FLOAT_SETTINGS_KEY, JSON.stringify(allSettings))
+  } catch (e) {
+    console.error("Failed to migrate float background settings:", e)
+  }
 }
 
 export function FloatingImage({
@@ -62,6 +82,7 @@ export function FloatingImage({
   const safeMockupIndex = mockupUrls.length > 0 ? Math.min(mockupIndex, mockupUrls.length - 1) : 0
   const currentMockupUrl = mockupUrls[safeMockupIndex] ?? order.mockup ?? null
   const [perProductTypeMode, setPerProductTypeMode] = useState(() => {
+    migrateSavedBackgroundToPattern()
     try {
       const saved = localStorage.getItem(FLOAT_MODE_KEY)
       return saved === "true"
@@ -222,6 +243,7 @@ export function FloatingImage({
 
   const handlePanStart = (e: React.MouseEvent) => {
     if (zoom > 1) {
+      e.preventDefault()
       setIsPanning(true)
       setPanStart({
         x: e.clientX - pan.x,
@@ -430,8 +452,9 @@ export function FloatingImage({
         ref={imageContainerRef}
         className="w-full h-[calc(100%-40px)] flex items-center justify-center p-2 overflow-hidden relative"
         onWheel={handleWheel}
+        onMouseDown={handlePanStart}
         style={{
-          cursor: zoom > 1 ? "grab" : "default",
+          cursor: zoom > 1 ? (isPanning ? "grabbing" : "grab") : "default",
           backgroundImage:
             backgroundMode === "pattern"
               ? "linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%)"
@@ -453,14 +476,14 @@ export function FloatingImage({
             transform: `scale(${zoom}) translate(${pan.x / zoom}px, ${pan.y / zoom}px)`,
             transition: isPanning ? "none" : "transform 0.1s ease-out",
           }}
-          className="flex items-center justify-center"
+          className="w-full h-full flex items-center justify-center"
         >
           <LazyImage
             key={`${order.itemId}-${activeTab}-${activeTab === "design" ? safeDesignIndex : activeTab === "mockup" ? safeMockupIndex : 0}-float`}
             src={imageSrc}
             alt={activeTab}
             eager
-            className="max-w-full max-h-full object-contain select-none"
+            className="w-full h-full select-none"
             fit="contain"
             fallbackSrc={`/placeholder.svg?height=400&width=600&text=${activeTab}`}
             draggable={false}

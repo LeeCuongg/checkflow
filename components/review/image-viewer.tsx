@@ -1,14 +1,203 @@
 "use client"
 
 import type React from "react"
-import { useRef, useEffect } from "react"
+import { useRef, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { LazyImage } from "@/components/ui/lazy-image"
-import { RotateCw, Camera, ExternalLink, ChevronLeft, ChevronRight } from "lucide-react"
+import { RotateCw, Camera, ExternalLink, ChevronLeft, ChevronRight, LayoutGrid, GalleryVertical, ZoomIn, ZoomOut, Maximize2 } from "lucide-react"
 import type { Order } from "@/types/order"
 import type { ViewMode, ActiveTab } from "@/types/order-review"
 import { getImageUrl } from "@/utils/image-utils"
 import { FloatingImage } from "./floating-image"
+
+const GRID_MODE_KEY = "orderReviewGridMode"
+
+// Checkerboard behind designs so transparent / light artwork stays visible.
+const CHECKERBOARD_STYLE: React.CSSProperties = {
+  backgroundColor: "#f9fafb",
+  backgroundImage:
+    "linear-gradient(45deg, #e5e7eb 25%, transparent 25%), linear-gradient(-45deg, #e5e7eb 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e7eb 75%), linear-gradient(-45deg, transparent 75%, #e5e7eb 75%)",
+  backgroundSize: "20px 20px",
+  backgroundPosition: "0 0, 0 10px, 10px -10px, -10px 0px",
+}
+
+type MultiLayout = "single" | "grid" | "scroll"
+
+const TILE_MIN_ZOOM = 1
+const TILE_MAX_ZOOM = 8
+
+interface GridTileProps {
+  src: string | null
+  originalUrl: string
+  label: string
+  selected: boolean
+  checkerboard: boolean
+  className?: string
+  /** "always": the wheel zooms the tile. "ctrl": only Ctrl+wheel zooms, a plain wheel scrolls the list. */
+  wheelZoom?: "always" | "ctrl"
+  /** Mouse pressed on the image (not on its toolbar). */
+  onActivate?: () => void
+  /** Pointer left the tile while not panning. */
+  onDeactivate?: () => void
+  onExpand: () => void
+}
+
+// One cell of the grid view. Each tile keeps its own zoom / pan / rotation so the images
+// can be inspected independently of one another.
+function GridTile({
+  src,
+  originalUrl,
+  label,
+  selected,
+  checkerboard,
+  className = "",
+  wheelZoom = "always",
+  onActivate,
+  onDeactivate,
+  onExpand,
+}: GridTileProps) {
+  const tileRef = useRef<HTMLDivElement>(null)
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [rotation, setRotation] = useState(0)
+  const [isPanning, setIsPanning] = useState(false)
+  const panStartRef = useRef({ x: 0, y: 0 })
+
+  const applyZoom = (next: number) => {
+    const clamped = Math.max(TILE_MIN_ZOOM, Math.min(TILE_MAX_ZOOM, next))
+    setZoom(clamped)
+    if (clamped === TILE_MIN_ZOOM) setPan({ x: 0, y: 0 })
+  }
+
+  const reset = () => {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+    setRotation(0)
+  }
+
+  // Native listener: must be non-passive to stop the page scrolling, and must stop the event
+  // before it reaches the viewer-wide wheel handler on the parent container.
+  useEffect(() => {
+    const tile = tileRef.current
+    if (!tile) return
+    const handleWheel = (e: WheelEvent) => {
+      e.stopPropagation()
+      // Plain wheel in a scrolling list: let the browser scroll.
+      if (wheelZoom === "ctrl" && !e.ctrlKey) return
+      e.preventDefault()
+      setZoom((prev) => {
+        const next = Math.max(TILE_MIN_ZOOM, Math.min(TILE_MAX_ZOOM, prev * (e.deltaY > 0 ? 0.9 : 1.1)))
+        if (next === TILE_MIN_ZOOM) setPan({ x: 0, y: 0 })
+        return next
+      })
+    }
+    tile.addEventListener("wheel", handleWheel, { passive: false })
+    return () => tile.removeEventListener("wheel", handleWheel)
+  }, [wheelZoom])
+
+  useEffect(() => {
+    if (!isPanning) return
+    const handleMove = (e: MouseEvent) => {
+      setPan({ x: e.clientX - panStartRef.current.x, y: e.clientY - panStartRef.current.y })
+    }
+    const handleUp = () => setIsPanning(false)
+    window.addEventListener("mousemove", handleMove)
+    window.addEventListener("mouseup", handleUp)
+    return () => {
+      window.removeEventListener("mousemove", handleMove)
+      window.removeEventListener("mouseup", handleUp)
+    }
+  }, [isPanning])
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    // Keep the viewer-wide pan handler on the parent container out of it.
+    e.stopPropagation()
+    onActivate?.()
+    if (zoom <= 1) return
+    e.preventDefault()
+    panStartRef.current = { x: e.clientX - pan.x, y: e.clientY - pan.y }
+    setIsPanning(true)
+  }
+
+  const toolButtonClass =
+    "p-1.5 bg-white/95 rounded-md shadow border border-gray-200 hover:bg-white disabled:opacity-40 disabled:cursor-not-allowed"
+
+  return (
+    <div
+      ref={tileRef}
+      onMouseDown={handleMouseDown}
+      onDoubleClick={reset}
+      onMouseLeave={() => {
+        if (!isPanning) onDeactivate?.()
+      }}
+      className={`relative min-w-0 min-h-0 rounded-lg overflow-hidden border-2 ${
+        selected ? "border-blue-500" : "border-gray-200"
+      } ${className}`}
+      style={{
+        ...(checkerboard ? CHECKERBOARD_STYLE : { backgroundColor: "#ffffff" }),
+        cursor: zoom > 1 ? (isPanning ? "grabbing" : "grab") : "default",
+      }}
+    >
+      {src ? (
+        <div
+          className="w-full h-full"
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg)`,
+            transition: isPanning ? "none" : "transform 0.1s ease-out",
+          }}
+        >
+          <LazyImage
+            src={src}
+            alt={label}
+            eager
+            className="w-full h-full select-none"
+            fit="contain"
+            fallbackSrc="/placeholder.svg?height=600&width=800&text=Image"
+            draggable={false}
+          />
+        </div>
+      ) : (
+        <div className="w-full h-full flex items-center justify-center text-sm text-gray-500">No image</div>
+      )}
+
+      <span className="absolute top-2 left-2 bg-black/75 text-white text-xs font-medium px-2 py-0.5 rounded select-none">
+        {label}
+        {zoom > 1 && ` · ${Math.round(zoom * 100)}%`}
+      </span>
+
+      <div
+        className="absolute top-2 right-2 flex gap-1"
+        onMouseDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <button onClick={() => applyZoom(zoom / 1.25)} disabled={zoom <= 1} className={toolButtonClass} title="Zoom out">
+          <ZoomOut className="h-3.5 w-3.5" />
+        </button>
+        <button
+          onClick={() => applyZoom(zoom * 1.25)}
+          disabled={zoom >= TILE_MAX_ZOOM}
+          className={toolButtonClass}
+          title="Zoom in"
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </button>
+        <button onClick={() => setRotation((r) => r + 90)} className={toolButtonClass} title="Rotate clockwise">
+          <RotateCw className="h-3.5 w-3.5" />
+        </button>
+        <button onClick={onExpand} className={toolButtonClass} title="View this image on its own">
+          <Maximize2 className="h-3.5 w-3.5" />
+        </button>
+        <button
+          onClick={() => window.open(originalUrl, "_blank")}
+          className={toolButtonClass}
+          title="Open in new tab"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  )
+}
 
 interface ImageViewerProps {
   order: Order
@@ -110,6 +299,124 @@ export function ImageViewer({
         </button>
       </div>
     ) : null
+
+  // Grid mode: show every mockup / design of the active tab at once (an order has at most 4 of each).
+  // "scroll" stacks them vertically instead: one image per screen, scroll down for the next.
+  const [multiLayout, setMultiLayout] = useState<MultiLayout>("single")
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(GRID_MODE_KEY)
+      // "true" is the value written before the scroll layout existed.
+      if (saved === "grid" || saved === "true") setMultiLayout("grid")
+      else if (saved === "scroll") setMultiLayout("scroll")
+    } catch {}
+  }, [])
+  const changeMultiLayout = (next: MultiLayout) => {
+    setMultiLayout(next)
+    try {
+      localStorage.setItem(GRID_MODE_KEY, next)
+    } catch {}
+  }
+  const toggleGridMode = (next: boolean) => changeMultiLayout(next ? "grid" : "single")
+
+  // The image the user clicked in the scroll layout: the wheel zooms it instead of scrolling.
+  const [activeTile, setActiveTile] = useState<number | null>(null)
+  useEffect(() => {
+    setActiveTile(null)
+  }, [activeTab, order.itemId, multiLayout])
+
+  const gridUrls = activeTab === "mockup" ? mockupUrls : activeTab === "design" ? designUrls : []
+  const canGrid = gridUrls.length > 1
+  const showGrid = multiLayout !== "single" && canGrid
+
+  // In scroll layout the wheel must scroll the list, so keep it away from the viewer-wide
+  // wheel-zoom handler on the parent container (which calls preventDefault).
+  const scrollListRef = useRef<HTMLDivElement>(null)
+  const isScrollLayout = showGrid && multiLayout === "scroll"
+  useEffect(() => {
+    const list = scrollListRef.current
+    if (!isScrollLayout || !list) return
+    const stopWheel = (e: WheelEvent) => e.stopPropagation()
+    list.addEventListener("wheel", stopWheel)
+    return () => list.removeEventListener("wheel", stopWheel)
+  }, [isScrollLayout, activeTab, order.itemId])
+
+  const renderGridToggle = () => {
+    if (!canGrid) return null
+    const layoutButton = (layout: MultiLayout, icon: React.ReactNode, title: string) => (
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => changeMultiLayout(multiLayout === layout ? "single" : layout)}
+        className={`backdrop-blur-sm shadow-md border-gray-200 ${
+          multiLayout === layout ? "bg-blue-100 hover:bg-blue-200 text-blue-700" : "bg-white/95 hover:bg-white"
+        }`}
+        title={multiLayout === layout ? "Show one image at a time" : title}
+      >
+        {icon}
+      </Button>
+    )
+    return (
+      <>
+        {layoutButton("grid", <LayoutGrid className="h-4 w-4" />, `Show all ${gridUrls.length} images in a grid`)}
+        {layoutButton(
+          "scroll",
+          <GalleryVertical className="h-4 w-4" />,
+          `Show all ${gridUrls.length} images in a scrolling list`,
+        )}
+      </>
+    )
+  }
+
+  const renderGrid = () => {
+    const isDesign = activeTab === "design"
+    const label = isDesign ? "Design" : "Mockup"
+    const selectedIndex = isDesign ? safeDesignIndex : safeMockupIndex
+    const selectIndex = isDesign ? setDesignIndex : setMockupIndex
+    const isScroll = multiLayout === "scroll"
+
+    return (
+      <div className="relative w-full h-full">
+        <div
+          ref={isScroll ? scrollListRef : undefined}
+          className={
+            isScroll
+              ? "absolute inset-0 p-2 pt-14 flex flex-col gap-2 overflow-y-auto"
+              : "absolute inset-0 p-2 pt-14 grid grid-cols-2 gap-2"
+          }
+          style={isScroll ? undefined : { gridTemplateRows: gridUrls.length > 2 ? "1fr 1fr" : "1fr" }}
+        >
+          {gridUrls.map((url, i) => {
+            const src = getCachedImageUrl(url)
+            return (
+              <GridTile
+                key={`${order.itemId}-${activeTab}-grid-${i}`}
+                src={src}
+                originalUrl={url}
+                label={`${label} ${i + 1}/${gridUrls.length}`}
+                selected={isScroll ? i === activeTile : i === selectedIndex}
+                checkerboard={isDesign}
+                onActivate={() => {
+                  setActiveTile(i)
+                  if (i !== selectedIndex) selectIndex(i)
+                }}
+                onDeactivate={() => setActiveTile((current) => (current === i ? null : current))}
+                // Scroll layout: each image fills the visible area, minus a strip that lets the next one peek in.
+                className={isScroll ? "shrink-0 h-[calc(100%-2.5rem)]" : undefined}
+                // Scroll layout: the wheel scrolls the list until an image is clicked, then it zooms that image.
+                wheelZoom={isScroll && i !== activeTile ? "ctrl" : "always"}
+                onExpand={() => {
+                  selectIndex(i)
+                  toggleGridMode(false)
+                }}
+              />
+            )
+          })}
+        </div>
+        <div className="absolute top-4 right-4 flex gap-2 z-10">{renderGridToggle()}</div>
+      </div>
+    )
+  }
 
   // Compact pager for the top-right toolbar
   const renderToolbarNav = (
@@ -342,6 +649,8 @@ export function ImageViewer({
               )
             }
 
+            if (showGrid) return renderGrid()
+
             return (
               <div className="relative w-full h-full flex items-center justify-center p-2">
                 <div
@@ -368,6 +677,7 @@ export function ImageViewer({
                 </div>
 
                 <div className="absolute top-4 right-4 flex gap-2 z-10">
+                  {renderGridToggle()}
                   {activeTab === "mockup" &&
                     mockupUrls.length > 1 &&
                     renderToolbarNav("mockup", "M", safeMockupIndex, mockupUrls.length, goToPreviousMockup, goToNextMockup)}
@@ -508,6 +818,8 @@ export function ImageViewer({
               )
             }
 
+            if (showGrid) return renderGrid()
+
             return (
               <div className="relative w-full h-full flex items-center justify-center p-2">
                 <div
@@ -534,6 +846,7 @@ export function ImageViewer({
                 </div>
 
                 <div className="absolute top-4 right-4 flex gap-2 z-10">
+                  {renderGridToggle()}
                   {activeTab === "mockup" &&
                     mockupUrls.length > 1 &&
                     renderToolbarNav("mockup", "M", safeMockupIndex, mockupUrls.length, goToPreviousMockup, goToNextMockup)}
