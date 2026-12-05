@@ -102,6 +102,17 @@ export interface MeraProject {
   team_member_ids: string[]
 }
 
+/** One row of Mera's `statuses` collection (GET /api/v1/statuses), already sorted by `order`. */
+export interface MeraStatus {
+  id: string
+  name: string
+  description?: string
+  /** Hex colour configured in Mera, e.g. "#22C55E". */
+  color: string
+  order: number
+  visible_roles?: string[]
+}
+
 export interface MeraListOrdersParams {
   page?: number
   page_size?: number

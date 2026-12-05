@@ -1,7 +1,7 @@
 "use client"
 
 import type React from "react"
-import { useState, useEffect, useRef } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -23,6 +23,7 @@ import { useApi } from "@/hooks/use-api"
 import { useImageCache } from "@/hooks/use-image-cache"
 import { refreshImages } from "@/hooks/use-image-refresh"
 import { useDesignLinks } from "@/hooks/use-design-links"
+import { useMeraStatuses } from "@/hooks/use-mera-statuses"
 import { confirmTargetStatus } from "@/utils/design-links"
 import { applyLargeOrderRule } from "@/utils/large-order"
 import {
@@ -163,6 +164,24 @@ export function OrderReviewModal({
   // not loaded / failed) = not flagged, so nothing is ever blocked on a guess.
   const { lookup: lookupNoNeedDesign } = useNoNeedDesignProductTypes({ enabled: isMeraOrder(order) })
   const noNeedDesignProductType = lookupNoNeedDesign(order)
+  // Status picker options. A Mera order offers exactly the statuses configured in Mera, in
+  // Mera's order; the built-in list is only the fallback (sheet orders, or Mera's list not
+  // loaded / failed), so the picker is never empty.
+  const { statuses: meraStatusList } = useMeraStatuses({ enabled: isMeraOrder(order) })
+  const useMeraStatusList = isMeraOrder(order) && !!meraStatusList
+  const statusOptions = useMemo<string[]>(
+    () => (useMeraStatusList && meraStatusList ? meraStatusList.map((s) => s.name) : [...ALL_STATUSES]),
+    [useMeraStatusList, meraStatusList],
+  )
+  const meraStatusColors = useMemo(() => {
+    const colors: Record<string, string> = {}
+    if (useMeraStatusList && meraStatusList) {
+      for (const s of meraStatusList) if (s.color) colors[s.name] = s.color
+    }
+    return colors
+  }, [useMeraStatusList, meraStatusList])
+  const visibleStatusOptions = statusOptions.filter((s) => s.toLowerCase().includes(statusSearch.toLowerCase()))
+
   const [pendingStatusChange, setPendingStatusChange] = useState<StatusChangeRequest | null>(null)
   // Read by the document keydown listener: while the confirmation is open, modal shortcuts pause.
   const statusConfirmOpenRef = useRef(false)
@@ -393,8 +412,18 @@ export function OrderReviewModal({
             Waiting Customer
           </Badge>
         )
-      default:
-        return <Badge variant="secondary">{status}</Badge>
+      default: {
+        // No built-in style: use the colour configured for this status in Mera, if known.
+        const meraColor = meraStatusColors[status]
+        return (
+          <Badge variant="secondary">
+            {meraColor && (
+              <div className="w-2 h-2 rounded-full mr-2" style={{ backgroundColor: meraColor }}></div>
+            )}
+            {status}
+          </Badge>
+        )
+      }
     }
   }
 
@@ -833,9 +862,7 @@ export function OrderReviewModal({
                     />
                   </div>
                   <div className="max-h-64 overflow-y-auto py-1" onWheel={(e) => e.stopPropagation()}>
-                    {ALL_STATUSES
-                      .filter((s) => s.toLowerCase().includes(statusSearch.toLowerCase()))
-                      .map((status) => (
+                    {visibleStatusOptions.map((status) => (
                         <button
                           key={status}
                           className="w-full flex items-center gap-2 px-3 py-1.5 hover:bg-gray-50 text-left"
@@ -844,7 +871,7 @@ export function OrderReviewModal({
                           {getStatusBadge(status)}
                         </button>
                       ))}
-                    {ALL_STATUSES.filter((s) => s.toLowerCase().includes(statusSearch.toLowerCase())).length === 0 && (
+                    {visibleStatusOptions.length === 0 && (
                       <p className="text-xs text-gray-400 px-3 py-2">Không tìm thấy</p>
                     )}
                   </div>

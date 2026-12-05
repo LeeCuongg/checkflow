@@ -13,6 +13,7 @@ import type {
   MeraPatchItemBody,
   MeraPatchOrderBody,
   MeraProject,
+  MeraStatus,
 } from "@/types/mera-order"
 import type {
   BaseTemplateActionResult,
@@ -93,6 +94,12 @@ class MeraClient {
   async listProjects(actor?: MeraActor): Promise<MeraProject[]> {
     const data = await this.request<{ projects: MeraProject[] }>("GET", "/api/v1/projects", { actor })
     return data.projects
+  }
+
+  // The statuses configured in Mera (name, colour), in the order Mera shows them.
+  async listStatuses(actor?: MeraActor): Promise<MeraStatus[]> {
+    const data = await this.request<MeraStatus[] | null>("GET", "/api/v1/statuses", { actor })
+    return Array.isArray(data) ? data : []
   }
 
   async listOrders(actor: MeraActor, params: MeraListOrdersParams): Promise<MeraListOrdersResponse> {
