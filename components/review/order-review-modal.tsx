@@ -1245,7 +1245,7 @@ export function OrderReviewModal({
             style={{ width: `${100 - columnWidths.left - columnWidths.right}%` }}
           >
             <div className="flex-1 overflow-y-auto">
-              <div className="p-4 h-full" ref={imageContainerRef}>
+              <div className="px-3 pt-1 pb-3 h-full" ref={imageContainerRef}>
                 <ImageViewer
                   order={order}
                   viewMode={viewMode}

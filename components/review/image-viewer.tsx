@@ -381,8 +381,8 @@ export function ImageViewer({
           ref={isScroll ? scrollListRef : undefined}
           className={
             isScroll
-              ? "absolute inset-0 p-2 pt-14 flex flex-col gap-2 overflow-y-auto"
-              : "absolute inset-0 p-2 pt-14 grid grid-cols-2 gap-2"
+              ? "absolute inset-0 p-2 flex flex-col gap-2 overflow-y-auto"
+              : "absolute inset-0 p-2 grid grid-cols-2 gap-2"
           }
           style={isScroll ? undefined : { gridTemplateRows: gridUrls.length > 2 ? "1fr 1fr" : "1fr" }}
         >
@@ -413,7 +413,6 @@ export function ImageViewer({
             )
           })}
         </div>
-        <div className="absolute top-4 right-4 flex gap-2 z-10">{renderGridToggle()}</div>
       </div>
     )
   }
@@ -607,9 +606,9 @@ export function ImageViewer({
     ]
 
     return (
-      <div className="space-y-4 h-full flex flex-col">
-        {/* Tab Navigation */}
-        <div className="flex gap-2 border-b border-gray-200 flex-shrink-0">
+      <div className="space-y-1 h-full flex flex-col">
+        {/* Tab Navigation — the layout toggle sits at its right end so no extra row is needed */}
+        <div className="flex gap-2 items-center border-b border-gray-200 flex-shrink-0">
           {images.map((img) => (
             <button
               key={img.key}
@@ -627,6 +626,7 @@ export function ImageViewer({
               {!img.available && " (N/A)"}
             </button>
           ))}
+          <div className="ml-auto flex gap-1 pb-1">{renderGridToggle()}</div>
         </div>
 
         <div
@@ -677,7 +677,6 @@ export function ImageViewer({
                 </div>
 
                 <div className="absolute top-4 right-4 flex gap-2 z-10">
-                  {renderGridToggle()}
                   {activeTab === "mockup" &&
                     mockupUrls.length > 1 &&
                     renderToolbarNav("mockup", "M", safeMockupIndex, mockupUrls.length, goToPreviousMockup, goToNextMockup)}
@@ -776,9 +775,9 @@ export function ImageViewer({
     ]
 
     return (
-      <div className="space-y-4 h-full flex flex-col">
-        {/* Tab Navigation */}
-        <div className="flex gap-2 border-b border-gray-200 flex-shrink-0">
+      <div className="space-y-1 h-full flex flex-col">
+        {/* Tab Navigation — the layout toggle sits at its right end so no extra row is needed */}
+        <div className="flex gap-2 items-center border-b border-gray-200 flex-shrink-0">
           {images.map((img) => (
             <button
               key={img.key}
@@ -796,6 +795,7 @@ export function ImageViewer({
               {!img.available && " (N/A)"}
             </button>
           ))}
+          <div className="ml-auto flex gap-1 pb-1">{renderGridToggle()}</div>
         </div>
 
         <div
@@ -846,7 +846,6 @@ export function ImageViewer({
                 </div>
 
                 <div className="absolute top-4 right-4 flex gap-2 z-10">
-                  {renderGridToggle()}
                   {activeTab === "mockup" &&
                     mockupUrls.length > 1 &&
                     renderToolbarNav("mockup", "M", safeMockupIndex, mockupUrls.length, goToPreviousMockup, goToNextMockup)}
