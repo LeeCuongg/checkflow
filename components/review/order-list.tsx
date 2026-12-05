@@ -4,6 +4,7 @@ import { RefreshCw, AlertCircle, Search } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { OrderListItem } from "./order-list-item"
+import { useDesignCheckSummaries } from "@/hooks/use-design-check-summaries"
 import type { Order } from "@/types/order"
 
 interface OrderListProps {
@@ -14,6 +15,9 @@ interface OrderListProps {
 }
 
 export function OrderList({ orders, loading, error, onRetry }: OrderListProps) {
+  // Badge AI design check cho đơn Mera (một request batch cho cả danh sách, cache mức module).
+  const { lookup: lookupDesignCheck } = useDesignCheckSummaries(orders)
+
   if (loading) {
     return (
       <Card className="border-gray-200 shadow-sm">
@@ -104,7 +108,11 @@ export function OrderList({ orders, loading, error, onRetry }: OrderListProps) {
   return (
     <div className="space-y-4">
       {orders.map((order) => (
-        <OrderListItem key={`${order.sheetId}-${order.itemId}`} order={order} />
+        <OrderListItem
+          key={`${order.sheetId}-${order.itemId}`}
+          order={order}
+          designCheck={lookupDesignCheck(order)}
+        />
       ))}
     </div>
   )

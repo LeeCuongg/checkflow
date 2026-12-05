@@ -15,6 +15,7 @@ import type {
   MeraProject,
   MeraStatus,
 } from "@/types/mera-order"
+import type { DesignCheckBatchResponse, DesignCheckReport } from "@/types/design-check"
 import type {
   BaseTemplateActionResult,
   BaseTemplateConfirmBody,
@@ -179,6 +180,41 @@ class MeraClient {
       `/api/v2/orders/${encodeURIComponent(orderId)}/items/bulk`,
       { actor, body }
     )
+  }
+
+  // ── Design check (AI/engine kiểm thiết kế sau Export DESIGNED) ──
+
+  /** Báo cáo design check mới nhất của item; null khi item chưa có (engine không điền / chưa export). */
+  async getDesignCheck(actor: MeraActor, itemKey: string): Promise<DesignCheckReport | null> {
+    try {
+      return await this.request<DesignCheckReport>(
+        "GET",
+        `/api/v2/design-check/${encodeURIComponent(itemKey)}`,
+        { actor }
+      )
+    } catch (err) {
+      if ((err as { status?: number }).status === 404) return null
+      throw err
+    }
+  }
+
+  async batchDesignCheck(actor: MeraActor, itemKeys: string[]): Promise<DesignCheckBatchResponse> {
+    return this.request<DesignCheckBatchResponse>("POST", "/api/v2/design-check/batch", {
+      actor,
+      body: { item_keys: itemKeys },
+    })
+  }
+
+  /** P4 "rút kinh nghiệm": gắn kết quả của Support vào báo cáo (miss / false_alarm). */
+  async postDesignCheckFeedback(
+    actor: MeraActor,
+    itemKey: string,
+    body: { kind: "miss" | "false_alarm" | "out_of_scope"; change_type?: string; note?: string }
+  ): Promise<void> {
+    await this.request("POST", `/api/v2/design-check/${encodeURIComponent(itemKey)}/feedback`, {
+      actor,
+      body,
+    })
   }
 
   // ── Base template review (checkflow /base-templates) ──

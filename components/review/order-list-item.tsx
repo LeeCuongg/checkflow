@@ -12,12 +12,41 @@ import { formatDistanceToNow } from "date-fns"
 import type { Order } from "@/types/order"
 import { isAmazonOrder, listingUrl, listingUrlTitle } from "@/lib/listing-url"
 import { isMeraOrder, useNoNeedDesignProductTypes } from "@/hooks/use-no-need-design-product-types"
+import type { DesignCheckSummaryRow } from "@/types/design-check"
 
 interface OrderListItemProps {
   order: Order
+  /** Tóm tắt AI design check (badge). undefined = chưa biết, null = item không có báo cáo. */
+  designCheck?: DesignCheckSummaryRow | null
 }
 
-export function OrderListItem({ order }: OrderListItemProps) {
+function DesignCheckBadge({ row }: { row: DesignCheckSummaryRow }) {
+  if (row.status === "done" && row.summary === "fail") {
+    const n = (row.counts?.mismatch ?? 0) + (row.counts?.layer_missing ?? 0)
+    return (
+      <Badge className="bg-red-50 text-red-700 border-red-200 hover:bg-red-50 text-xs" title="AI design check: có field sai lệch với dữ liệu đã điền — mở đơn để xem chi tiết">
+        AI: {n > 0 ? `${n} sai lệch` : "sai lệch"}
+      </Badge>
+    )
+  }
+  if (row.status === "done" && row.summary === "attention") {
+    return (
+      <Badge className="bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-50 text-xs" title="AI design check: có điểm cần chú ý (designer sửa tay / không đọc được…)">
+        AI: chú ý
+      </Badge>
+    )
+  }
+  if (row.status === "done") {
+    return (
+      <Badge className="bg-green-50 text-green-700 border-green-200 hover:bg-green-50 text-xs" title="AI design check: chữ trên PSD khớp dữ liệu đã điền (vẫn cần xem ảnh)">
+        AI: khớp
+      </Badge>
+    )
+  }
+  return null // pending / error: không badge — tham khảo thôi, không làm nhiễu danh sách
+}
+
+export function OrderListItem({ order, designCheck }: OrderListItemProps) {
   const [copiedItemId, setCopiedItemId] = useState(false)
   // Shared, once-per-session list (module cache) — not one request per row.
   const { lookup: lookupNoNeedDesign } = useNoNeedDesignProductTypes({ enabled: isMeraOrder(order) })
@@ -155,6 +184,7 @@ export function OrderListItem({ order }: OrderListItemProps) {
               </Button>
             </div>
             {getStatusBadge(order.status)}
+            {designCheck && <DesignCheckBadge row={designCheck} />}
             {noNeedDesignProductType && (
               <Badge
                 variant="outline"

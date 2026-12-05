@@ -1,6 +1,9 @@
 import type { Order } from "@/types/order"
 import type { Sheet } from "@/types/sheet"
 
+// Phạm vi lỗi khi Support bấm DESIGN ERROR: sai chữ/nội dung hay phần ảnh/bố cục/màu.
+export type RepairScope = "content" | "image"
+
 export interface OrderReviewModalProps {
   isOpen: boolean
   onClose: () => void
@@ -9,6 +12,10 @@ export interface OrderReviewModalProps {
     action: "confirm" | "send_mockup" | "need_repair" | "skip",
     repairType?: "design_error" | "customer_change",
     note?: string,
+    // Phạm vi của một DESIGN ERROR (design-check P4): "content" = sai chữ/nội dung (AI check
+    // pass mà vẫn sai chữ = miss thật), "image" = ảnh/bố cục/màu — ngoài phạm vi check text,
+    // ghi nhận riêng làm input cho P5, không tính miss. Chỉ đi kèm repairType "design_error".
+    repairScope?: RepairScope,
   ) => void
   onOrderNoteUpdate?: (orderId: string, note: string) => void
   currentIndex: number

@@ -469,6 +469,7 @@ export default function ReviewPage() {
     newStatus: Order["status"],
     note?: string,
     changeType?: "design_error" | "customer_change",
+    repairScope?: "content" | "image",
   ): Promise<boolean> => {
     const meraOrder = order._mera
     if (!meraOrder) return false
@@ -515,6 +516,7 @@ export default function ReviewPage() {
             version,
             status: meraStatus,
             ...(changeType ? { change_type: changeType } : {}),
+            ...(repairScope ? { repair_scope: repairScope } : {}),
             ...(note !== undefined ? { order_note: note } : {}),
           } as unknown as Parameters<typeof meraPatchItem>[1],
         )
@@ -706,6 +708,7 @@ export default function ReviewPage() {
     action: "confirm" | "send_mockup" | "need_repair" | "skip",
     repairType?: "design_error" | "customer_change",
     note?: string,
+    repairScope?: "content" | "image",
   ) => {
     if (!reviewMode) return
 
@@ -732,7 +735,7 @@ export default function ReviewPage() {
         } else {
           setReviewMode(null)
         }
-        handleMeraStatusUpdate(currentOrder as Order & { _mera?: MeraOrder }, targetStatus, note, repairType)
+        handleMeraStatusUpdate(currentOrder as Order & { _mera?: MeraOrder }, targetStatus, note, repairType, repairScope)
       } else if (action === "skip") {
         if (reviewMode.currentIndex < reviewMode.orders.length - 1) {
           handleReviewNext()
