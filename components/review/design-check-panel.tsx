@@ -33,12 +33,13 @@ const VERDICT_LABEL: Record<DesignCheckVerdict, string> = {
   case_diff: "Khác hoa thường",
   designer_fixed: "Designer đã sửa theo Personalization",
   mismatch: "Sai lệch",
+  missing_content: "Thiếu nội dung",
   layer_missing: "Mất layer",
   unchecked: "Chưa kiểm tra",
   fill_incomplete: "Engine chưa điền được",
 }
 
-const FAIL_VERDICTS: DesignCheckVerdict[] = ["mismatch", "layer_missing"]
+const FAIL_VERDICTS: DesignCheckVerdict[] = ["mismatch", "missing_content", "layer_missing"]
 const ATTENTION_VERDICTS: DesignCheckVerdict[] = ["case_diff", "designer_fixed", "unchecked", "fill_incomplete"]
 
 function verdictTone(verdict: DesignCheckVerdict): "fail" | "attention" | "ok" {

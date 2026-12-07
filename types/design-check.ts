@@ -7,6 +7,7 @@ export type DesignCheckVerdict =
   | "case_diff" // chỉ khác hoa thường
   | "designer_fixed" // khác lần điền nhưng khớp Personalization (designer sửa lỗi tách)
   | "mismatch" // khác và không có trong note → khả năng sai thiết kế
+  | "missing_content" // trên PSD chỉ có MỘT PHẦN giá trị cần (engine đã thử ghép layer tách mà vẫn thiếu)
   | "layer_missing" // layer cấu hình không còn trong PSD
   | "unchecked" // không đọc được (smart object không mở, không phải text layer…)
   | "fill_incomplete" // lần điền đã cảnh báo field này (engine không điền được)
