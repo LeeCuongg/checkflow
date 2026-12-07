@@ -5,9 +5,9 @@
 // KHÔNG chặn thao tác duyệt: pass vẫn phải xem ảnh, fail chỉ là chỗ cần nhìn kỹ.
 
 import { useEffect, useMemo, useState } from "react"
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, XCircle } from "lucide-react"
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, Sparkles, XCircle } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
-import type { DesignCheckField, DesignCheckReport, DesignCheckVerdict } from "@/types/design-check"
+import type { DesignCheckAI, DesignCheckField, DesignCheckReport, DesignCheckVerdict } from "@/types/design-check"
 
 const VERDICT_LABEL: Record<DesignCheckVerdict, string> = {
   match: "Khớp",
@@ -107,6 +107,68 @@ function FieldRow({ field }: { field: DesignCheckField }) {
   )
 }
 
+// AI check image: Claude so nội dung các layer engine đọc (text, option bật/tắt) với personalization +
+// note của khách — hiểu được note sửa câu, "bỏ 2025"…; config có insert_image thì xem thêm ảnh _gen
+// cạnh ảnh khách. Tham khảo; logic khớp mà AI thấy lỗi thì badge thành CHÚ Ý.
+function AIReview({ ai }: { ai: DesignCheckAI }) {
+  const errors = ai.issues.filter((i) => i.severity === "error")
+  const warnings = ai.issues.filter((i) => i.severity !== "error")
+  return (
+    <div
+      className={`mt-2 rounded border px-2 py-1.5 ${
+        errors.length > 0 ? "border-red-300 bg-white" : warnings.length > 0 ? "border-amber-200 bg-white" : "border-green-200 bg-white"
+      }`}
+    >
+      <div className="flex items-center gap-1 mb-1">
+        <Sparkles className="h-3 w-3 text-violet-600 shrink-0" />
+        <span className="text-[11px] font-semibold text-gray-900">AI check image</span>
+        <span
+          className={`ml-auto text-[10px] font-semibold ${
+            errors.length > 0 ? "text-red-600" : warnings.length > 0 ? "text-amber-600" : "text-green-600"
+          }`}
+        >
+          {errors.length > 0
+            ? `${errors.length} lỗi${warnings.length ? ` · ${warnings.length} lưu ý` : ""}`
+            : warnings.length > 0
+              ? `${warnings.length} lưu ý`
+              : "Không thấy lỗi"}
+        </span>
+      </div>
+      {ai.issues.length > 0 && (
+        <div className="space-y-1">
+          {[...errors, ...warnings].map((is, i) => (
+            <div
+              key={i}
+              className={`rounded px-1.5 py-1 text-xs ${is.severity === "error" ? "bg-red-50" : "bg-amber-50"}`}
+            >
+              <div className="flex items-start gap-1">
+                {is.severity === "error" ? (
+                  <XCircle className="h-3 w-3 text-red-600 shrink-0 mt-0.5" />
+                ) : (
+                  <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <div className="min-w-0">
+                  <p className={is.severity === "error" ? "text-red-700 font-medium" : "text-amber-800"}>{is.problem}</p>
+                  {is.expected && (
+                    <p className="text-gray-700">
+                      <span className="text-[10px] uppercase text-gray-400 mr-1">Cần</span>
+                      {is.expected}
+                    </p>
+                  )}
+                  {is.where && <p className="text-[10px] text-gray-500">{is.where}</p>}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="mt-1 text-[10px] text-gray-400 italic">
+        AI so nội dung layer với đơn của khách{ai.gen_image ? ` + ảnh gen (${ai.gen_image})` : ""} — chỉ để tham khảo, có thể nhầm.
+      </p>
+    </div>
+  )
+}
+
 export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
   const { getToken } = useAuth()
   const [report, setReport] = useState<DesignCheckReport | null>(null)
@@ -170,12 +232,14 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
   }
 
   const summary = report?.summary
+  // Logic khớp nhưng AI check image thấy lỗi → không để xanh, kẻo người duyệt lướt qua.
+  const aiErrors = (report?.ai?.issues || []).filter((i) => i.severity === "error").length
   const tone =
     report?.status !== "done"
       ? "neutral"
       : summary === "fail"
         ? "fail"
-        : summary === "attention"
+        : summary === "attention" || aiErrors > 0
           ? "attention"
           : "pass"
   const wrap =
@@ -222,6 +286,18 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
             <p className="text-[11px] text-gray-600">
               {warnCount > 0 ? `${warnCount} field cần xem thêm · ` : ""}
               {matches.length}/{totalCount} field khớp
+            </p>
+          </div>
+        </div>
+      ) : tone === "attention" && warnCount === 0 ? (
+        <div className="flex items-center gap-2 mb-2">
+          <AlertTriangle className="h-6 w-6 text-amber-500 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-amber-700 leading-tight">
+              Khớp {report?.manual ? "note" : "dữ liệu điền"} — AI thấy {aiErrors} lỗi so với đơn khách
+            </p>
+            <p className="text-[11px] text-gray-600">
+              {matches.length}/{totalCount} field khớp · xem khung AI check image bên dưới
             </p>
           </div>
         </div>
@@ -300,6 +376,7 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
           </p>
         </div>
       )}
+      {report?.ai && <AIReview ai={report.ai} />}
     </div>
   )
 }

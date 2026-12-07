@@ -76,8 +76,29 @@ export interface DesignCheckReport {
   counts?: Partial<Record<DesignCheckVerdict, number>>
   warnings?: string[]
   feedback?: DesignCheckFeedback[]
+  /** AI check: Claude so layer đọc từ PSD (+ ảnh gen) với đơn khách — không có khi AI tắt/hết quota. */
+  ai?: DesignCheckAI
+  ai_error?: string
   created_at: string
   finished_at?: string
+}
+
+export interface DesignCheckAIIssue {
+  severity: "error" | "warning"
+  where: string
+  problem: string
+  expected: string
+}
+
+export interface DesignCheckAI {
+  verdict: "ok" | "issues"
+  issues: DesignCheckAIIssue[]
+  model?: string
+  layers?: number
+  images?: number
+  /** File ảnh gen đã xem (config có insert_image). */
+  gen_image?: string
+  at?: string
 }
 
 export interface DesignCheckSummaryRow {
