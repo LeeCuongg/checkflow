@@ -47,6 +47,9 @@ const DEFAULT_SETTINGS: FloatSettings = {
   zoom: 1,
 }
 
+const ZOOM_BUTTON_STEP = 1.25
+const ZOOM_WHEEL_STEP = 1.1
+
 const PATTERN_DEFAULT_MIGRATION_KEY = "orderReviewFloatPatternDefault"
 
 // The default background used to be "transparent" and was written to localStorage on first
@@ -252,19 +255,22 @@ export function FloatingImage({
     }
   }
 
-  const handleZoomIn = () => {
-    setZoom((prev) => Math.min(prev + 0.25, 3))
+  // No upper limit on zoom: each step multiplies, so it stays useful at any level. The pan is
+  // scaled with the zoom so the point at the centre of the window stays put.
+  const applyZoom = (next: number) => {
+    const newZoom = next < 1.01 ? 1 : next
+    if (newZoom === 1) {
+      setPan({ x: 0, y: 0 })
+    } else {
+      const ratio = newZoom / zoom
+      setPan((prev) => ({ x: prev.x * ratio, y: prev.y * ratio }))
+    }
+    setZoom(newZoom)
   }
 
-  const handleZoomOut = () => {
-    setZoom((prev) => {
-      const newZoom = Math.max(prev - 0.25, 1)
-      if (newZoom === 1) {
-        setPan({ x: 0, y: 0 })
-      }
-      return newZoom
-    })
-  }
+  const handleZoomIn = () => applyZoom(zoom * ZOOM_BUTTON_STEP)
+
+  const handleZoomOut = () => applyZoom(zoom / ZOOM_BUTTON_STEP)
 
   const handleResetZoom = () => {
     setZoom(1)
@@ -273,15 +279,7 @@ export function FloatingImage({
 
   const handleWheel = (e: React.WheelEvent) => {
     e.preventDefault()
-    const delta = e.deltaY > 0 ? -0.1 : 0.1
-    const newZoom = Math.max(1, Math.min(3, zoom + delta))
-
-    if (newZoom === 1) {
-      setZoom(1)
-      setPan({ x: 0, y: 0 })
-    } else {
-      setZoom(newZoom)
-    }
+    applyZoom(e.deltaY > 0 ? zoom / ZOOM_WHEEL_STEP : zoom * ZOOM_WHEEL_STEP)
   }
 
   const toggleBackground = () => {
@@ -417,9 +415,8 @@ export function FloatingImage({
             size="sm"
             variant="ghost"
             onClick={handleZoomIn}
-            disabled={zoom >= 3}
             className="h-6 w-6 p-0 hover:bg-gray-200"
-            title="Zoom in"
+            title={`Zoom in (${Math.round(zoom * 100)}%)`}
           >
             <ZoomIn className="h-3 w-3" />
           </Button>
