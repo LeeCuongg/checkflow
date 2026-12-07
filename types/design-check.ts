@@ -82,6 +82,8 @@ export interface DesignCheckReport {
   ai_error?: string
   /** Người dùng đánh giá AI check (đúng/sai từng lỗi, bỏ sót, nhận xét) — dữ liệu để cải thiện prompt. */
   ai_feedback?: DesignCheckAIFeedback[]
+  /** Có người bấm "Kiểm lại" sau report này và report mới chưa có (đang chờ máy designer đọc lại). */
+  recheck_requested_at?: string
   created_at: string
   finished_at?: string
 }

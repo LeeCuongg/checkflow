@@ -234,6 +234,14 @@ class MeraClient {
     })
   }
 
+  /** Nút "Kiểm lại": xin admin BE verify lại item (đọc lại PSD hiện có trên Drive). */
+  async recheckDesignCheck(actor: MeraActor, itemKey: string): Promise<{ ok: boolean; requested_at: string }> {
+    return this.request("POST", `/api/v2/design-check/${encodeURIComponent(itemKey)}/recheck`, {
+      actor,
+      body: {},
+    })
+  }
+
   // ── Base template review (checkflow /base-templates) ──
 
   async listBaseTemplates(actor: MeraActor, params: BaseTemplateListParams): Promise<BaseTemplateListResponse> {

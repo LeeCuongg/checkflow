@@ -4,7 +4,7 @@
 // PSD sau khi designer làm và so với fill report. Panel này hiện kết quả cho Support — tham khảo,
 // KHÔNG chặn thao tác duyệt: pass vẫn phải xem ảnh, fail chỉ là chỗ cần nhìn kỹ.
 
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import {
   AlertTriangle,
   CheckCircle2,
@@ -12,6 +12,7 @@ import {
   ChevronRight,
   Loader2,
   MessageSquare,
+  RefreshCw,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
@@ -65,7 +66,17 @@ function visibilityText(field: DesignCheckField): { expected: string; actual: st
   return { expected: vn(field.expected_visible), actual: vn(field.visible) }
 }
 
-function FieldRow({ field }: { field: DesignCheckField }) {
+// Tên PSD gọn: bỏ mã item ở đầu ("DAC-…-front.psd" → "front.psd") — để biết field nằm ở file nào
+// (cùng một field như Title có thể ở front lẫn label).
+function shortFile(file: string, itemKey?: string) {
+  let base = file.split(/[\\/]/).pop() || file
+  if (itemKey && base.toLowerCase().startsWith(itemKey.toLowerCase())) {
+    base = base.slice(itemKey.length).replace(/^[-_ ]+/, "") || base
+  }
+  return base
+}
+
+function FieldRow({ field, itemKey }: { field: DesignCheckField; itemKey?: string }) {
   const tone = verdictTone(field.verdict)
   const isText = field.layer_type === "text"
   const vis = !isText ? visibilityText(field) : null
@@ -88,6 +99,14 @@ function FieldRow({ field }: { field: DesignCheckField }) {
         <span className="font-medium truncate" title={`${field.file} · ${field.layer_name}`}>
           {field.label}
         </span>
+        {field.file && (
+          <span
+            className="shrink-0 rounded bg-gray-100 px-1 text-[10px] text-gray-600"
+            title={`${field.file} · ${field.layer_name}`}
+          >
+            {shortFile(field.file, itemKey)}
+          </span>
+        )}
         <span
           className={`ml-auto text-[10px] whitespace-nowrap ${
             tone === "fail" ? "text-red-600 font-semibold" : "text-gray-500"
@@ -420,45 +439,95 @@ function AIReview({
   )
 }
 
+// Đang "Kiểm lại": hỏi lại report mỗi chừng này — verify nằm cuối hàng đợi máy designer, vài phút.
+const RECHECK_POLL_MS = 10_000
+
 export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
   const { getToken } = useAuth()
   const [report, setReport] = useState<DesignCheckReport | null>(null)
   const [state, setState] = useState<"loading" | "none" | "ready" | "error">("loading")
   const [showMatches, setShowMatches] = useState(false)
+  const [requesting, setRequesting] = useState(false)
+  const [recheckErr, setRecheckErr] = useState("")
+
+  // Report mới nhất: DesignCheckReport | null (item chưa có) | "error".
+  const fetchReport = useCallback(async (): Promise<DesignCheckReport | null | "error"> => {
+    const token = getToken()
+    if (!token || !itemKey) return null
+    try {
+      const res = await fetch(`/api/mera/design-check/${encodeURIComponent(itemKey)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (res.status === 404) return null
+      if (!res.ok) return "error"
+      return (await res.json()) as DesignCheckReport
+    } catch {
+      return "error"
+    }
+  }, [itemKey, getToken])
 
   useEffect(() => {
     let cancelled = false
     setReport(null)
     setState("loading")
     setShowMatches(false)
-    const token = getToken()
-    if (!token || !itemKey) {
-      setState("none")
-      return
-    }
-    fetch(`/api/mera/design-check/${encodeURIComponent(itemKey)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (res) => {
-        if (cancelled) return
-        if (res.status === 404) {
-          setState("none")
-          return
-        }
-        if (!res.ok) {
-          setState("error")
-          return
-        }
-        setReport((await res.json()) as DesignCheckReport)
+    setRecheckErr("")
+    fetchReport().then((r) => {
+      if (cancelled) return
+      if (r === "error") setState("error")
+      else if (r === null) setState("none")
+      else {
+        setReport(r)
         setState("ready")
-      })
-      .catch(() => {
-        if (!cancelled) setState("error")
-      })
+      }
+    })
     return () => {
       cancelled = true
     }
-  }, [itemKey, getToken])
+  }, [fetchReport])
+
+  // Đang kiểm lại: hỏi lại định kỳ tới khi report mới về (fulfill BE thôi trả recheck_requested_at).
+  const recheckPending = !!report?.recheck_requested_at
+  useEffect(() => {
+    if (!recheckPending) return
+    let cancelled = false
+    const timer = setTimeout(() => {
+      fetchReport().then((r) => {
+        if (cancelled || !r || r === "error") {
+          // Lỗi mạng tạm: thử lại vòng sau (đổi object để effect chạy lại).
+          if (!cancelled) setReport((cur) => (cur ? { ...cur } : cur))
+          return
+        }
+        setReport(r)
+      })
+    }, RECHECK_POLL_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [report, recheckPending, fetchReport])
+
+  // Nút "Kiểm lại": admin BE đọc lại PSD hiện có trên Drive (designer vừa sửa…) và ra report mới.
+  const recheck = async () => {
+    const token = getToken()
+    if (!token) return
+    setRequesting(true)
+    setRecheckErr("")
+    try {
+      const res = await fetch(`/api/mera/design-check/${encodeURIComponent(itemKey)}/recheck`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = (await res.json().catch(() => ({}))) as { requested_at?: string; error?: string }
+      if (!res.ok) throw new Error(data.error || `Lỗi ${res.status}`)
+      const at = data.requested_at || new Date().toISOString()
+      setReport((r) => (r ? { ...r, recheck_requested_at: at } : r))
+    } catch (e) {
+      setRecheckErr((e as Error).message || "Không gửi được yêu cầu kiểm lại")
+    } finally {
+      setRequesting(false)
+    }
+  }
 
   const { problems, matches } = useMemo(() => {
     const fields = report?.fields || []
@@ -595,10 +664,30 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
 
   return (
     <div className={`rounded-lg p-3 border ${wrap}`}>
-      <div className="flex items-center justify-between mb-1">
+      <div className="flex items-center gap-2 mb-1">
         <h3 className="text-xs font-semibold text-gray-900">AI Design Check</h3>
+        <button
+          type="button"
+          onClick={recheck}
+          disabled={requesting || recheckPending}
+          title="Đọc lại PSD hiện có trên Drive và kiểm lại (vd. designer vừa sửa)"
+          className="ml-auto inline-flex items-center gap-1 rounded border border-gray-300 bg-white px-1.5 py-0.5 text-[10px] font-medium text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {requesting || recheckPending ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <RefreshCw className="h-3 w-3" />
+          )}
+          {recheckPending ? "Đang kiểm lại…" : "Kiểm lại"}
+        </button>
         {badge}
       </div>
+      {recheckPending && (
+        <p className="mb-1 text-[10px] text-blue-700">
+          Đang chờ máy designer đọc lại PSD (có thể vài phút) — kết quả dưới đây là lần kiểm trước.
+        </p>
+      )}
+      {recheckErr && <p className="mb-1 text-[10px] text-red-600">{recheckErr}</p>}
 
       {report?.status === "error" && (
         <p className="text-xs text-gray-600">{report.reason || "Không kiểm được thiết kế."}</p>
@@ -613,7 +702,7 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
           {problems.length > 0 && (
             <div className="space-y-1">
               {problems.map((f, i) => (
-                <FieldRow key={`${f.file}-${f.field_number}-${i}`} field={f} />
+                <FieldRow key={`${f.file}-${f.field_number}-${i}`} field={f} itemKey={report?.item_key} />
               ))}
             </div>
           )}
@@ -630,7 +719,7 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
           {showMatches && (
             <div className="space-y-1">
               {matches.map((f, i) => (
-                <FieldRow key={`${f.file}-${f.field_number}-m${i}`} field={f} />
+                <FieldRow key={`${f.file}-${f.field_number}-m${i}`} field={f} itemKey={report?.item_key} />
               ))}
             </div>
           )}
