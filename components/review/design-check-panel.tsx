@@ -547,8 +547,9 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
 
   // Item chưa có report nào (verify bị mất khi admin BE restart đúng lúc export, item export
   // trước khi bật tính năng…): tự gửi yêu cầu kiểm như nút "Kiểm lại" (user 2026-12-07) rồi chờ.
-  // Product type chưa cấu hình: admin BE bỏ qua im lặng, không bao giờ có report — quá
-  // AUTO_CHECK_GIVE_UP_MS thì thôi chờ, panel ẩn như trước.
+  // Product type chưa cấu hình design check: fulfill BE trả 409 ngay (không tạo request) →
+  // autoAt không set, panel ẩn luôn. AUTO_CHECK_GIVE_UP_MS chỉ còn là lưới an toàn khi report
+  // mãi không về (máy worker nghỉ dài…).
   useEffect(() => {
     if (state !== "none" || autoFor.current === itemKey) return
     autoFor.current = itemKey
