@@ -4,7 +4,7 @@
 // PSD sau khi designer làm và so với fill report. Panel này hiện kết quả cho Support — tham khảo,
 // KHÔNG chặn thao tác duyệt: pass vẫn phải xem ảnh, fail chỉ là chỗ cần nhìn kỹ.
 
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   AlertTriangle,
   CheckCircle2,
@@ -471,6 +471,9 @@ function AIReview({
 
 // Đang "Kiểm lại": hỏi lại report mỗi chừng này — verify nằm cuối hàng đợi máy designer, vài phút.
 const RECHECK_POLL_MS = 10_000
+// Tự kiểm item chưa có report: chờ tối đa chừng này rồi thôi (product type chưa cấu hình design
+// check thì không bao giờ có report — admin BE bỏ qua im lặng).
+const AUTO_CHECK_GIVE_UP_MS = 10 * 60_000
 
 export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
   const { getToken } = useAuth()
@@ -479,6 +482,10 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
   const [showMatches, setShowMatches] = useState(false)
   const [requesting, setRequesting] = useState(false)
   const [recheckErr, setRecheckErr] = useState("")
+  // Tự kiểm khi chưa có report: autoAt = lúc đã gửi yêu cầu (null = chưa/bỏ cuộc).
+  const autoFor = useRef<string | null>(null)
+  const [autoAt, setAutoAt] = useState<number | null>(null)
+  const [autoTick, setAutoTick] = useState(0)
 
   // Report mới nhất: DesignCheckReport | null (item chưa có) | "error".
   const fetchReport = useCallback(async (): Promise<DesignCheckReport | null | "error"> => {
@@ -502,6 +509,7 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
     setState("loading")
     setShowMatches(false)
     setRecheckErr("")
+    setAutoAt(null)
     fetchReport().then((r) => {
       if (cancelled) return
       if (r === "error") setState("error")
@@ -536,6 +544,49 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
       clearTimeout(timer)
     }
   }, [report, recheckPending, fetchReport])
+
+  // Item chưa có report nào (verify bị mất khi admin BE restart đúng lúc export, item export
+  // trước khi bật tính năng…): tự gửi yêu cầu kiểm như nút "Kiểm lại" (user 2026-12-07) rồi chờ.
+  // Product type chưa cấu hình: admin BE bỏ qua im lặng, không bao giờ có report — quá
+  // AUTO_CHECK_GIVE_UP_MS thì thôi chờ, panel ẩn như trước.
+  useEffect(() => {
+    if (state !== "none" || autoFor.current === itemKey) return
+    autoFor.current = itemKey
+    const token = getToken()
+    if (!token) return
+    fetch(`/api/mera/design-check/${encodeURIComponent(itemKey)}/recheck`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((res) => {
+        if (res.ok) setAutoAt(Date.now())
+      })
+      .catch(() => {})
+  }, [state, itemKey, getToken])
+
+  useEffect(() => {
+    if (state !== "none" || autoAt === null) return
+    if (Date.now() - autoAt > AUTO_CHECK_GIVE_UP_MS) {
+      setAutoAt(null)
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(() => {
+      fetchReport().then((r) => {
+        if (cancelled) return
+        if (r && r !== "error") {
+          setReport(r)
+          setState("ready")
+        } else {
+          setAutoTick((t) => t + 1) // chưa có / lỗi mạng tạm: chờ vòng sau
+        }
+      })
+    }, RECHECK_POLL_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [state, autoAt, autoTick, fetchReport])
 
   // Nút "Kiểm lại": admin BE đọc lại PSD hiện có trên Drive (designer vừa sửa…) và ra report mới.
   const recheck = async () => {
@@ -581,8 +632,21 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
     setReport((r) => (r && r.item_key === report.item_key ? { ...r, ai_feedback: data.ai_feedback || [] } : r))
   }
 
-  // Item chưa có báo cáo (engine không điền / chưa export từ khi bật tính năng): không chiếm chỗ.
-  if (state === "none" || state === "error") return null
+  if (state === "error") return null
+
+  // Chưa có báo cáo: đã tự yêu cầu kiểm thì hiện "đang kiểm…" trong lúc chờ; hết kiên nhẫn
+  // (product type chưa cấu hình) hoặc gửi không được thì không chiếm chỗ như trước.
+  if (state === "none") {
+    if (autoAt === null) return null
+    return (
+      <div className="bg-gray-50 rounded-lg p-3 border border-gray-200">
+        <div className="flex items-center gap-2 text-xs text-gray-500">
+          <Loader2 className="h-3 w-3 animate-spin" />
+          Chưa có kết quả design check — đã tự yêu cầu kiểm, đang chờ máy designer đọc PSD…
+        </div>
+      </div>
+    )
+  }
 
   if (state === "loading") {
     return (
