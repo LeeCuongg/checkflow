@@ -15,7 +15,12 @@ import type {
   MeraProject,
   MeraStatus,
 } from "@/types/mera-order"
-import type { DesignCheckBatchResponse, DesignCheckReport } from "@/types/design-check"
+import type {
+  DesignCheckAIFeedback,
+  DesignCheckAIRating,
+  DesignCheckBatchResponse,
+  DesignCheckReport,
+} from "@/types/design-check"
 import type {
   BaseTemplateActionResult,
   BaseTemplateConfirmBody,
@@ -212,6 +217,18 @@ class MeraClient {
     body: { kind: "miss" | "false_alarm" | "out_of_scope"; change_type?: string; note?: string }
   ): Promise<void> {
     await this.request("POST", `/api/v2/design-check/${encodeURIComponent(itemKey)}/feedback`, {
+      actor,
+      body,
+    })
+  }
+
+  /** Đánh giá AI check: đúng/sai từng lỗi (issue ≥ 0) hoặc chung (issue = -1). Trả lại cả danh sách. */
+  async postDesignCheckAIFeedback(
+    actor: MeraActor,
+    itemKey: string,
+    body: { report_id?: string; issue: number; rating: DesignCheckAIRating; comment?: string }
+  ): Promise<{ ok: boolean; ai_feedback: DesignCheckAIFeedback[] }> {
+    return this.request("POST", `/api/v2/design-check/${encodeURIComponent(itemKey)}/ai-feedback`, {
       actor,
       body,
     })

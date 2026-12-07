@@ -4,10 +4,28 @@
 // PSD sau khi designer làm và so với fill report. Panel này hiện kết quả cho Support — tham khảo,
 // KHÔNG chặn thao tác duyệt: pass vẫn phải xem ảnh, fail chỉ là chỗ cần nhìn kỹ.
 
-import { useEffect, useMemo, useState } from "react"
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Loader2, Sparkles, XCircle } from "lucide-react"
+import { type ReactNode, useEffect, useMemo, useState } from "react"
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Loader2,
+  MessageSquare,
+  Sparkles,
+  ThumbsDown,
+  ThumbsUp,
+  XCircle,
+} from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
-import type { DesignCheckAI, DesignCheckField, DesignCheckReport, DesignCheckVerdict } from "@/types/design-check"
+import type {
+  DesignCheckAI,
+  DesignCheckAIFeedback,
+  DesignCheckAIRating,
+  DesignCheckField,
+  DesignCheckReport,
+  DesignCheckVerdict,
+} from "@/types/design-check"
 
 const VERDICT_LABEL: Record<DesignCheckVerdict, string> = {
   match: "Khớp",
@@ -110,9 +128,178 @@ function FieldRow({ field }: { field: DesignCheckField }) {
 // AI check image: Claude so nội dung các layer engine đọc (text, option bật/tắt) với personalization +
 // note của khách — hiểu được note sửa câu, "bỏ 2025"…; config có insert_image thì xem thêm ảnh _gen
 // cạnh ảnh khách. Tham khảo; logic khớp mà AI thấy lỗi thì badge thành CHÚ Ý.
-function AIReview({ ai }: { ai: DesignCheckAI }) {
-  const errors = ai.issues.filter((i) => i.severity === "error")
-  const warnings = ai.issues.filter((i) => i.severity !== "error")
+const AI_RATING_LABEL: Record<DesignCheckAIRating, string> = {
+  correct: "Đúng",
+  wrong: "Sai",
+  missed: "AI bỏ sót lỗi",
+  note: "Nhận xét",
+}
+
+function feedbackWho(by?: string) {
+  return by ? by.split("@")[0] : "?"
+}
+
+function FeedbackLine({ fb, general }: { fb: DesignCheckAIFeedback; general?: boolean }) {
+  const good = fb.rating === "correct"
+  const bad = fb.rating === "wrong" || fb.rating === "missed"
+  return (
+    <p className="text-[10px] text-gray-600 flex items-start gap-1">
+      {good ? (
+        <ThumbsUp className="h-2.5 w-2.5 text-green-600 shrink-0 mt-0.5" />
+      ) : bad ? (
+        <ThumbsDown className="h-2.5 w-2.5 text-red-600 shrink-0 mt-0.5" />
+      ) : (
+        <MessageSquare className="h-2.5 w-2.5 text-gray-500 shrink-0 mt-0.5" />
+      )}
+      <span className="min-w-0 break-words">
+        <span className={`font-medium ${good ? "text-green-700" : bad ? "text-red-700" : "text-gray-700"}`}>
+          {general && fb.rating === "correct" ? "AI đúng" : AI_RATING_LABEL[fb.rating]}
+        </span>
+        <span className="text-gray-400"> · {feedbackWho(fb.by)}</span>
+        {fb.comment && <span className="text-gray-700">: {fb.comment}</span>}
+      </span>
+    </p>
+  )
+}
+
+type AIRate = (issue: number, rating: DesignCheckAIRating, comment: string) => Promise<void>
+
+// Ô nhập nhận xét kèm một đánh giá; Lưu mới gửi. missed/note bắt buộc ghi rõ.
+function FeedbackForm({
+  rating,
+  general,
+  onSave,
+  onCancel,
+}: {
+  rating: DesignCheckAIRating
+  general?: boolean
+  onSave: (comment: string) => Promise<void>
+  onCancel: () => void
+}) {
+  const [text, setText] = useState("")
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState("")
+  const required = rating === "missed" || rating === "note"
+  const placeholder =
+    rating === "missed"
+      ? "AI bỏ sót lỗi gì? (vd: thiếu năm 2026 ở dòng 2)"
+      : rating === "note"
+        ? "Nhận xét cho AI…"
+        : rating === "wrong"
+          ? "Vì sao sai? (không bắt buộc)"
+          : "Ghi chú (không bắt buộc)"
+  const save = async () => {
+    if (required && !text.trim()) {
+      setErr("Cần ghi nội dung")
+      return
+    }
+    setSaving(true)
+    setErr("")
+    try {
+      await onSave(text.trim())
+    } catch (e) {
+      setErr((e as Error).message || "Lưu không được")
+      setSaving(false)
+    }
+  }
+  return (
+    <div className="mt-1 space-y-1">
+      <p className="text-[10px] text-gray-500">
+        {general && rating === "correct" ? "AI đúng" : AI_RATING_LABEL[rating]}
+      </p>
+      <textarea
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save()
+          if (e.key === "Escape") onCancel()
+        }}
+        maxLength={2000}
+        rows={2}
+        placeholder={placeholder}
+        className="w-full rounded border border-gray-300 px-1.5 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-violet-400"
+      />
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          onClick={save}
+          disabled={saving}
+          className="rounded bg-violet-600 px-2 py-0.5 text-[10px] font-medium text-white hover:bg-violet-700 disabled:opacity-50"
+        >
+          {saving ? "Đang lưu…" : "Lưu"}
+        </button>
+        <button
+          type="button"
+          onClick={onCancel}
+          disabled={saving}
+          className="rounded px-2 py-0.5 text-[10px] text-gray-600 hover:bg-gray-100"
+        >
+          Hủy
+        </button>
+        {err && <span className="text-[10px] text-red-600">{err}</span>}
+      </div>
+    </div>
+  )
+}
+
+function RateButton({
+  onClick,
+  active,
+  tone,
+  children,
+}: {
+  onClick: () => void
+  active?: boolean
+  tone: "good" | "bad" | "neutral"
+  children: ReactNode
+}) {
+  const color =
+    tone === "good"
+      ? active
+        ? "border-green-400 bg-green-50 text-green-700"
+        : "hover:border-green-300 hover:text-green-700"
+      : tone === "bad"
+        ? active
+          ? "border-red-400 bg-red-50 text-red-700"
+          : "hover:border-red-300 hover:text-red-700"
+        : active
+          ? "border-violet-400 bg-violet-50 text-violet-700"
+          : "hover:border-violet-300 hover:text-violet-700"
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex items-center gap-0.5 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-[10px] text-gray-600 ${color}`}
+    >
+      {children}
+    </button>
+  )
+}
+
+function AIReview({
+  ai,
+  feedback,
+  onRate,
+}: {
+  ai: DesignCheckAI
+  feedback: DesignCheckAIFeedback[]
+  onRate?: AIRate
+}) {
+  // Giữ chỉ số gốc trong ai.issues — feedback trỏ theo chỉ số đó, còn hiển thị thì lỗi trước lưu ý sau.
+  const indexed = ai.issues.map((is, idx) => ({ is, idx }))
+  const errors = indexed.filter((x) => x.is.severity === "error")
+  const warnings = indexed.filter((x) => x.is.severity !== "error")
+  const [editing, setEditing] = useState<{ issue: number; rating: DesignCheckAIRating } | null>(null)
+  const latestFor = (issue: number) => {
+    for (let i = feedback.length - 1; i >= 0; i--) if (feedback[i].issue === issue) return feedback[i]
+    return undefined
+  }
+  const general = feedback.filter((f) => f.issue < 0)
+  const save = (issue: number, rating: DesignCheckAIRating) => async (comment: string) => {
+    await onRate!(issue, rating, comment)
+    setEditing(null)
+  }
   return (
     <div
       className={`mt-2 rounded border px-2 py-1.5 ${
@@ -136,35 +323,99 @@ function AIReview({ ai }: { ai: DesignCheckAI }) {
       </div>
       {ai.issues.length > 0 && (
         <div className="space-y-1">
-          {[...errors, ...warnings].map((is, i) => (
-            <div
-              key={i}
-              className={`rounded px-1.5 py-1 text-xs ${is.severity === "error" ? "bg-red-50" : "bg-amber-50"}`}
-            >
-              <div className="flex items-start gap-1">
-                {is.severity === "error" ? (
-                  <XCircle className="h-3 w-3 text-red-600 shrink-0 mt-0.5" />
-                ) : (
-                  <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0 mt-0.5" />
-                )}
-                <div className="min-w-0">
-                  <p className={is.severity === "error" ? "text-red-700 font-medium" : "text-amber-800"}>{is.problem}</p>
-                  {is.expected && (
-                    <p className="text-gray-700">
-                      <span className="text-[10px] uppercase text-gray-400 mr-1">Cần</span>
-                      {is.expected}
-                    </p>
+          {[...errors, ...warnings].map(({ is, idx }) => {
+            const last = latestFor(idx)
+            const edit = editing?.issue === idx ? editing : null
+            return (
+              <div
+                key={idx}
+                className={`rounded px-1.5 py-1 text-xs ${is.severity === "error" ? "bg-red-50" : "bg-amber-50"}`}
+              >
+                <div className="flex items-start gap-1">
+                  {is.severity === "error" ? (
+                    <XCircle className="h-3 w-3 text-red-600 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0 mt-0.5" />
                   )}
-                  {is.where && <p className="text-[10px] text-gray-500">{is.where}</p>}
+                  <div className="min-w-0 flex-1">
+                    <p className={is.severity === "error" ? "text-red-700 font-medium" : "text-amber-800"}>{is.problem}</p>
+                    {is.expected && (
+                      <p className="text-gray-700">
+                        <span className="text-[10px] uppercase text-gray-400 mr-1">Cần</span>
+                        {is.expected}
+                      </p>
+                    )}
+                    {is.where && <p className="text-[10px] text-gray-500">{is.where}</p>}
+                    {onRate && !edit && (
+                      <div className="mt-0.5 flex items-center gap-1">
+                        <RateButton
+                          tone="good"
+                          active={last?.rating === "correct"}
+                          onClick={() => setEditing({ issue: idx, rating: "correct" })}
+                        >
+                          <ThumbsUp className="h-2.5 w-2.5" /> Đúng
+                        </RateButton>
+                        <RateButton
+                          tone="bad"
+                          active={last?.rating === "wrong"}
+                          onClick={() => setEditing({ issue: idx, rating: "wrong" })}
+                        >
+                          <ThumbsDown className="h-2.5 w-2.5" /> Sai
+                        </RateButton>
+                      </div>
+                    )}
+                    {edit && (
+                      <FeedbackForm
+                        key={edit.rating}
+                        rating={edit.rating}
+                        onSave={save(idx, edit.rating)}
+                        onCancel={() => setEditing(null)}
+                      />
+                    )}
+                    {last && !edit && <FeedbackLine fb={last} />}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
       <p className="mt-1 text-[10px] text-gray-400 italic">
         AI so nội dung layer với đơn của khách{ai.gen_image ? ` + ảnh gen (${ai.gen_image})` : ""} — chỉ để tham khảo, có thể nhầm.
       </p>
+      {onRate && (
+        <div className="mt-1 border-t border-gray-100 pt-1">
+          {editing && editing.issue < 0 ? (
+            <FeedbackForm
+              key={editing.rating}
+              rating={editing.rating}
+              general
+              onSave={save(-1, editing.rating)}
+              onCancel={() => setEditing(null)}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="text-[10px] text-gray-500 mr-0.5">Đánh giá AI:</span>
+              <RateButton tone="good" onClick={() => setEditing({ issue: -1, rating: "correct" })}>
+                <ThumbsUp className="h-2.5 w-2.5" /> AI đúng
+              </RateButton>
+              <RateButton tone="bad" onClick={() => setEditing({ issue: -1, rating: "missed" })}>
+                <ThumbsDown className="h-2.5 w-2.5" /> AI bỏ sót lỗi
+              </RateButton>
+              <RateButton tone="neutral" onClick={() => setEditing({ issue: -1, rating: "note" })}>
+                <MessageSquare className="h-2.5 w-2.5" /> Nhận xét
+              </RateButton>
+            </div>
+          )}
+          {general.length > 0 && (
+            <div className="mt-1 space-y-0.5">
+              {general.map((fb, i) => (
+                <FeedbackLine key={i} fb={fb} general />
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -216,6 +467,20 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
       matches: fields.filter((f) => verdictTone(f.verdict) === "ok"),
     }
   }, [report])
+
+  // Đánh giá AI check → fulfill BE ghi vào report.ai_feedback; cập nhật tại chỗ từ danh sách trả về.
+  const rateAI: AIRate = async (issue, rating, comment) => {
+    const token = getToken()
+    if (!token || !report) throw new Error("Chưa đăng nhập")
+    const res = await fetch(`/api/mera/design-check/${encodeURIComponent(itemKey)}/ai-feedback`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ report_id: report.id, issue, rating, comment }),
+    })
+    const data = (await res.json().catch(() => ({}))) as { ai_feedback?: DesignCheckAIFeedback[]; error?: string }
+    if (!res.ok) throw new Error(data.error || `Lỗi ${res.status}`)
+    setReport((r) => (r && r.item_key === report.item_key ? { ...r, ai_feedback: data.ai_feedback || [] } : r))
+  }
 
   // Item chưa có báo cáo (engine không điền / chưa export từ khi bật tính năng): không chiếm chỗ.
   if (state === "none" || state === "error") return null
@@ -376,7 +641,7 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
           </p>
         </div>
       )}
-      {report?.ai && <AIReview ai={report.ai} />}
+      {report?.ai && <AIReview ai={report.ai} feedback={report.ai_feedback || []} onRate={rateAI} />}
     </div>
   )
 }

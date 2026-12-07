@@ -56,6 +56,7 @@ export interface DesignCheckFeedback {
 }
 
 export interface DesignCheckReport {
+  id?: string
   project_id: string
   item_key: string
   order_id?: string
@@ -79,6 +80,8 @@ export interface DesignCheckReport {
   /** AI check: Claude so layer đọc từ PSD (+ ảnh gen) với đơn khách — không có khi AI tắt/hết quota. */
   ai?: DesignCheckAI
   ai_error?: string
+  /** Người dùng đánh giá AI check (đúng/sai từng lỗi, bỏ sót, nhận xét) — dữ liệu để cải thiện prompt. */
+  ai_feedback?: DesignCheckAIFeedback[]
   created_at: string
   finished_at?: string
 }
@@ -99,6 +102,25 @@ export interface DesignCheckAI {
   /** File ảnh gen đã xem (config có insert_image). */
   gen_image?: string
   at?: string
+}
+
+/**
+ * issue ≥ 0: đánh giá lỗi thứ issue trong ai.issues (correct = AI bắt đúng, wrong = báo nhầm).
+ * issue = -1: đánh giá chung (correct = AI đúng, missed = AI bỏ sót lỗi, note = nhận xét) —
+ * missed/note bắt buộc có comment.
+ */
+export type DesignCheckAIRating = "correct" | "wrong" | "missed" | "note"
+
+export interface DesignCheckAIFeedback {
+  issue: number
+  rating: DesignCheckAIRating
+  comment?: string
+  issue_where?: string
+  issue_problem?: string
+  issue_severity?: string
+  model?: string
+  by?: string
+  at: string
 }
 
 export interface DesignCheckSummaryRow {
