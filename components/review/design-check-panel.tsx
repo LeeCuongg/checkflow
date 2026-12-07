@@ -34,7 +34,7 @@ const VERDICT_LABEL: Record<DesignCheckVerdict, string> = {
   designer_fixed: "Designer đã sửa theo Personalization",
   mismatch: "Sai lệch",
   layer_missing: "Mất layer",
-  unchecked: "Không đọc được",
+  unchecked: "Chưa kiểm tra",
   fill_incomplete: "Engine chưa điền được",
 }
 
@@ -128,13 +128,19 @@ function FieldRow({ field, itemKey }: { field: DesignCheckField; itemKey?: strin
               <p className={tone === "fail" ? "text-red-600" : "text-gray-900"}>
                 <span className="text-[10px] uppercase text-gray-400 mr-1">Trên PSD</span>
                 <span className={`whitespace-pre-wrap break-words ${tone === "fail" ? "font-medium" : ""}`}>
-                  {field.actual !== undefined ? field.actual || "(trống)" : "(không đọc được)"}
+                  {field.actual !== undefined ? field.actual || "(trống)" : "(chưa kiểm tra)"}
                 </span>
               </p>
             </>
           ) : (
             <p className={tone === "fail" ? "text-red-600 font-medium" : "text-gray-700"}>
               Cần {vis!.expected} — {vis!.actual}
+            </p>
+          )}
+          {tone !== "ok" && (
+            <p className={tone === "fail" ? "text-red-700" : "text-amber-800"}>
+              <span className="text-[10px] uppercase text-gray-400 mr-1">Nhận xét</span>
+              {VERDICT_LABEL[field.verdict]}
             </p>
           )}
           {field.note && <p className="text-[10px] text-gray-500 italic">{field.note}</p>}
@@ -749,7 +755,7 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
           )}
           <p className="text-[10px] text-gray-400 italic">
             {report?.manual
-              ? "Đơn làm tay — so PSD với note của khách (AI phân tích). Chỉ để tham khảo, vẫn cần xem ảnh."
+              ? "AI không phải là thuốc và không có tác dụng thay thế thuốc chữa bệnh"
               : "So sánh PSD với dữ liệu đã điền — chỉ để tham khảo, vẫn cần xem ảnh."}
           </p>
         </div>
