@@ -300,10 +300,12 @@ function AIReview({
   ai,
   feedback,
   onRate,
+  itemKey,
 }: {
   ai: DesignCheckAI
   feedback: DesignCheckAIFeedback[]
   onRate?: AIRate
+  itemKey?: string
 }) {
   // Giữ chỉ số gốc trong ai.issues — feedback trỏ theo chỉ số đó, còn hiển thị thì lỗi trước lưu ý sau.
   const indexed = ai.issues.map((is, idx) => ({ is, idx }))
@@ -357,14 +359,36 @@ function AIReview({
                     <AlertTriangle className="h-3 w-3 text-amber-600 shrink-0 mt-0.5" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className={is.severity === "error" ? "text-red-700 font-medium" : "text-amber-800"}>{is.problem}</p>
+                    <div className="flex items-center gap-1">
+                      <span className="font-medium truncate" title={is.file || undefined}>
+                        {is.where}
+                      </span>
+                      {is.file && (
+                        <span className="shrink-0 rounded bg-gray-100 px-1 text-[10px] text-gray-600" title={is.file}>
+                          {shortFile(is.file, itemKey)}
+                        </span>
+                      )}
+                    </div>
                     {is.expected && (
-                      <p className="text-gray-700">
+                      <p className="text-gray-600">
                         <span className="text-[10px] uppercase text-gray-400 mr-1">Cần</span>
-                        {is.expected}
+                        <span className="whitespace-pre-wrap break-words">{is.expected}</span>
                       </p>
                     )}
-                    {is.where && <p className="text-[10px] text-gray-500">{is.where}</p>}
+                    {is.actual !== undefined && is.actual !== "" && (
+                      <p className={is.severity === "error" ? "text-red-600" : "text-gray-900"}>
+                        <span className="text-[10px] uppercase text-gray-400 mr-1">Trên PSD</span>
+                        <span
+                          className={`whitespace-pre-wrap break-words ${is.severity === "error" ? "font-medium" : ""}`}
+                        >
+                          {is.actual}
+                        </span>
+                      </p>
+                    )}
+                    <p className={is.severity === "error" ? "text-red-700" : "text-amber-800"}>
+                      <span className="text-[10px] uppercase text-gray-400 mr-1">Nhận xét</span>
+                      {is.problem}
+                    </p>
                     {onRate && !edit && (
                       <div className="mt-0.5 flex items-center gap-1">
                         <RateButton
@@ -730,7 +754,9 @@ export function DesignCheckPanel({ itemKey }: { itemKey: string }) {
           </p>
         </div>
       )}
-      {report?.ai && <AIReview ai={report.ai} feedback={report.ai_feedback || []} onRate={rateAI} />}
+      {report?.ai && (
+        <AIReview ai={report.ai} feedback={report.ai_feedback || []} onRate={rateAI} itemKey={report.item_key} />
+      )}
     </div>
   )
 }

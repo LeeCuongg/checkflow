@@ -91,7 +91,12 @@ export interface DesignCheckReport {
 export interface DesignCheckAIIssue {
   severity: "error" | "warning"
   where: string
+  /** File PSD chứa layer ("" khi lỗi chỉ thấy trên ảnh). */
+  file?: string
+  /** Nhận xét ngắn: "Thừa dấu .", "Thiếu từ …". */
   problem: string
+  /** Trên PSD: chữ đang nằm trên design ("" khi không phải lỗi chữ). */
+  actual?: string
   expected: string
 }
 
