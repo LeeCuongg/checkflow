@@ -186,11 +186,9 @@ export function OrderReviewModal({
   const visibleStatusOptions = statusOptions.filter((s) => s.toLowerCase().includes(statusSearch.toLowerCase()))
 
   const [pendingStatusChange, setPendingStatusChange] = useState<StatusChangeRequest | null>(null)
-  // DESIGN ERROR hỏi phạm vi lỗi (chữ hay ảnh) trước khi đổi trạng thái — design-check P4.
-  const [designErrorScopeOpen, setDesignErrorScopeOpen] = useState(false)
   // Read by the document keydown listener: while a confirmation is open, modal shortcuts pause.
   const statusConfirmOpenRef = useRef(false)
-  statusConfirmOpenRef.current = pendingStatusChange !== null || designErrorScopeOpen
+  statusConfirmOpenRef.current = pendingStatusChange !== null
 
   // Every status change of this modal goes through here: it runs right away, or — for a NO NEED
   // DESIGN order — only after the checker confirms. The request (not a closure) is stored, so
@@ -206,7 +204,6 @@ export function OrderReviewModal({
   // A pending confirmation belongs to the order it was raised on.
   useEffect(() => {
     setPendingStatusChange(null)
-    setDesignErrorScopeOpen(false)
   }, [order.itemId])
 
   useEffect(() => {
@@ -439,20 +436,10 @@ export function OrderReviewModal({
     return url
   }
 
+  // DESIGN ERROR không hỏi "lỗi chữ hay ảnh" nữa (user 2026-12-07: vướng tay) — lỗi cụ thể đọc
+  // từ Discussion của item khi cần.
   const handleDirectRepair = (type: "design_error" | "customer_change") => {
-    if (type === "design_error") {
-      // Hỏi phạm vi lỗi trước (design-check P4): sai chữ/nội dung hay ảnh/bố cục/màu — tách
-      // ngay từ nguồn để miss-metrics của design check không lẫn ca ngoài phạm vi (lỗi ảnh),
-      // và nhóm lỗi ảnh thành input cho P5. Mera vẫn chỉ nhận change_type "design_error".
-      setDesignErrorScopeOpen(true)
-      return
-    }
     requestStatusChange({ kind: "direct_repair", repairType: type })
-  }
-
-  const chooseDesignErrorScope = (scope: RepairScope) => {
-    setDesignErrorScopeOpen(false)
-    requestStatusChange({ kind: "direct_repair", repairType: "design_error", repairScope: scope })
   }
 
   const doDirectRepair = (type: "design_error" | "customer_change", scope?: RepairScope) => {
@@ -1360,52 +1347,6 @@ export function OrderReviewModal({
             />
           </div>
         </div>
-
-        {/* DESIGN ERROR: hỏi phạm vi lỗi (chữ hay ảnh) trước — tách tại nguồn cho vòng rút kinh
-            nghiệm của design check (miss thật vs ngoài phạm vi) và gom ca lỗi ảnh làm input P5.
-            Esc / Huỷ = không đổi trạng thái. */}
-        <AlertDialog
-          open={designErrorScopeOpen}
-          onOpenChange={(open) => {
-            if (!open) setDesignErrorScopeOpen(false)
-          }}
-        >
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle className="flex items-start gap-2">
-                <AlertTriangle className="h-5 w-5 text-red-600 flex-shrink-0 mt-0.5" />
-                <span>DESIGN ERROR — lỗi nằm ở đâu?</span>
-              </AlertDialogTitle>
-              <AlertDialogDescription asChild>
-                <div className="space-y-1 text-sm text-gray-600">
-                  <p>
-                    <span className="font-semibold text-gray-900">Chữ / nội dung</span>: sai tên, sai text,
-                    thiếu chữ, sai biến thể chữ…
-                  </p>
-                  <p>
-                    <span className="font-semibold text-gray-900">Ảnh / bố cục / màu</span>: ảnh khách xử lý
-                    chưa ổn, lệch bố cục, màu sắc… (chữ vẫn đúng)
-                  </p>
-                </div>
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Huỷ</AlertDialogCancel>
-              <AlertDialogAction
-                className="bg-red-600 hover:bg-red-700 text-white"
-                onClick={() => chooseDesignErrorScope("content")}
-              >
-                Chữ / nội dung
-              </AlertDialogAction>
-              <AlertDialogAction
-                className="bg-orange-600 hover:bg-orange-700 text-white"
-                onClick={() => chooseDesignErrorScope("image")}
-              >
-                Ảnh / bố cục / màu
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
 
         {/* NO NEED DESIGN: confirm before any status change. Radix focuses Cancel on open, so an
             accidental Enter / Space cancels; Esc cancels too. */}
