@@ -23,9 +23,12 @@ interface Options {
   search: string
   // false = hold off loading (e.g. until the saved project filter has been read back).
   enabled?: boolean
+  // Queue tab shows only variants holding orders → ask Mera for just those product types
+  // (waiting=true). Off = the whole review queue.
+  onlyWithOrders?: boolean
 }
 
-export function useMeraBaseTemplates({ projectId, search, enabled = true }: Options) {
+export function useMeraBaseTemplates({ projectId, search, enabled = true, onlyWithOrders = false }: Options) {
   const { user, getToken, signOut } = useAuth()
   const [queue, setQueue] = useState<BaseTemplateProductType[]>([])
   const [queueTotal, setQueueTotal] = useState(0)
@@ -64,7 +67,9 @@ export function useMeraBaseTemplates({ projectId, search, enabled = true }: Opti
 
   const listUrl = useCallback(
     (extra: Record<string, string>) => {
-      const sp = new URLSearchParams({ limit: String(BASE_TEMPLATE_PAGE_LIMIT), ...extra })
+      // all=true: the route merges every page — page 1 alone (newest activity first) hid the
+      // templates with orders once a project filled it with fresh cards (IR Shopify, 2026-12-10).
+      const sp = new URLSearchParams({ limit: String(BASE_TEMPLATE_PAGE_LIMIT), all: "true", ...extra })
       if (projectId) sp.set("project_id", projectId)
       if (search.trim()) sp.set("search", search.trim())
       return `/api/mera/base-templates?${sp.toString()}`
@@ -94,7 +99,7 @@ export function useMeraBaseTemplates({ projectId, search, enabled = true }: Opti
 
       try {
         const [q, r, c] = await Promise.all([
-          call(listUrl({ queue: "true", ...nc })),
+          call(listUrl({ queue: "true", ...(onlyWithOrders ? { waiting: "true" } : {}), ...nc })),
           call(listUrl({ status: "NEED REPAIR", ...nc })),
           call(listUrl({ status: "CONFIRMED", ...nc })),
         ])
@@ -129,7 +134,7 @@ export function useMeraBaseTemplates({ projectId, search, enabled = true }: Opti
         if (seq === requestSeq.current) setLoading(false)
       }
     },
-    [user, enabled, call, listUrl]
+    [user, enabled, onlyWithOrders, call, listUrl]
   )
 
   useEffect(() => {

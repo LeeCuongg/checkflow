@@ -14,6 +14,9 @@ export const BASE_TEMPLATE_PENDING_STATUSES = ["DESIGNED", "REPAIRED", "SUPPORT 
 // Mera paginates by product type. The queue is small (only product types with something to
 // review), so one generous page is loaded; the page warns when Mera reports more.
 export const BASE_TEMPLATE_PAGE_LIMIT = 200
+// The page reads every page (listAllBaseTemplates) up to this many — 4,000 product types —
+// so a runaway list cannot hang the screen. Past it the page shows the "partial" warning.
+export const BASE_TEMPLATE_MAX_PAGES = 20
 
 export interface BaseTemplateHistoryEntry {
   status: string
@@ -100,6 +103,9 @@ export interface BaseTemplateListParams {
   status?: string // variant-level filter, e.g. "NEED REPAIR"
   pending?: boolean
   queue?: boolean // only product types with ≥1 variant needing review
+  // only product types with ≥1 variant needing review AND holding orders (pending_count > 0).
+  // A Mera build older than 2026-12-10 ignores it and answers the plain list.
+  waiting?: boolean
   nocache?: boolean // bypass the 60s list cache on the Mera side
   search?: string
   page?: number

@@ -78,7 +78,7 @@ export default function BaseTemplatesPage() {
   const rowRefs = useRef(new Map<string, HTMLDivElement>())
 
   const { projects, loading: projectsLoading, error: projectsError } = useMeraProjects()
-  const bt = useMeraBaseTemplates({ projectId, search, enabled: projectRestored })
+  const bt = useMeraBaseTemplates({ projectId, search, enabled: projectRestored, onlyWithOrders })
 
   useEffect(() => {
     try {
