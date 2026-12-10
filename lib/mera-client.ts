@@ -29,6 +29,7 @@ import type {
   BaseTemplateNeedRepairBody,
   BaseTemplateSettings,
 } from "@/types/mera-base-template"
+import { BASE_TEMPLATE_MAX_PAGES } from "@/types/mera-base-template"
 
 function buildMeraApiError(message: string, status: number, detail?: unknown): Error & { status: number; detail?: unknown } {
   const err = new Error(message) as Error & { status: number; detail?: unknown }
@@ -250,11 +251,31 @@ class MeraClient {
     if (params.status) queryParams.status = params.status
     if (params.pending) queryParams.pending = "true"
     if (params.queue) queryParams.queue = "true"
+    if (params.waiting) queryParams.waiting = "true"
     if (params.nocache) queryParams.nocache = "true"
     if (params.search) queryParams.search = params.search
     if (params.page) queryParams.page = String(params.page)
     if (params.limit) queryParams.limit = String(params.limit)
     return this.request<BaseTemplateListResponse>("GET", "/api/v1/base-templates", { actor, params: queryParams })
+  }
+
+  /**
+   * Every page of a base-template list, merged into one response (page 1, total_pages 1).
+   * Mera paginates by product type and sorts by latest activity, so one page is not enough
+   * once a project holds many templates: IR Shopify's ~1.5k REPAIRED cards (2026-12-10) pushed
+   * every template with waiting orders past page 1. Only the first read honours nocache — it
+   * rebuilds Mera's 60s cache, the following pages read that same snapshot. Capped at
+   * BASE_TEMPLATE_MAX_PAGES; `total` stays Mera's, so a capped read still shows as partial.
+   */
+  async listAllBaseTemplates(actor: MeraActor, params: BaseTemplateListParams): Promise<BaseTemplateListResponse> {
+    const first = await this.listBaseTemplates(actor, { ...params, page: 1 })
+    const items = [...(first.items ?? [])]
+    const pages = Math.min(first.total_pages ?? 1, BASE_TEMPLATE_MAX_PAGES)
+    for (let page = 2; page <= pages; page++) {
+      const next = await this.listBaseTemplates(actor, { ...params, page, nocache: false })
+      items.push(...(next.items ?? []))
+    }
+    return { items, total: first.total ?? items.length, page: 1, page_size: items.length, total_pages: 1 }
   }
 
   async confirmBaseTemplate(

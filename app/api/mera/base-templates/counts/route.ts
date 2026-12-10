@@ -25,10 +25,12 @@ export async function GET(request: NextRequest) {
   const base = { limit: BASE_TEMPLATE_PAGE_LIMIT, nocache }
 
   try {
+    // Every page: page 1 alone (newest activity first) missed the templates with orders once
+    // a project filled it with fresh cards. waiting=true keeps the queue to what is counted.
     const [queue, repair, confirmed] = await Promise.all([
-      meraClient.listBaseTemplates(auth.actor, { ...base, queue: true }),
-      meraClient.listBaseTemplates(auth.actor, { ...base, status: "NEED REPAIR" }),
-      meraClient.listBaseTemplates(auth.actor, { ...base, status: "CONFIRMED" }),
+      meraClient.listAllBaseTemplates(auth.actor, { ...base, queue: true, waiting: true }),
+      meraClient.listAllBaseTemplates(auth.actor, { ...base, status: "NEED REPAIR" }),
+      meraClient.listAllBaseTemplates(auth.actor, { ...base, status: "CONFIRMED" }),
     ])
     const lists = [queue, repair, confirmed]
     const confirmedEntries = flattenEntries(confirmed.items ?? [], isConfirmed)
