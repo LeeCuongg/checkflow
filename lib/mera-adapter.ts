@@ -21,7 +21,10 @@ export function adaptMeraOrderWithItem(order: MeraOrder, item: MeraOrderItem): O
     itemId: item.item_key,
     sheetId: "__mera__",
     status: mapStatus(item.status),
-    orderNote: item.note || order.note || undefined,
+    // Item note only, the same field as Mera's "Order Note" column. Mera ingest copies the
+    // buyer's message onto item.note (2026-12-10), so an order-level fallback would show a note
+    // the Mera table does not — and a text the team already moved or rewrote on the item.
+    orderNote: item.note || undefined,
     designer: item.designer?.name || order.designer?.name || undefined,
     designLink: item.design_link || undefined,
     mockup: item.mockup_link || order.mockup_link || undefined,
