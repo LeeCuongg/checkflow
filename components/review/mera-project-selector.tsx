@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -84,8 +84,10 @@ export function MeraProjectSelector({
     [getToken]
   )
 
+  // Only the projects Mera lists (active ones) are fetched; the "All projects" card is
+  // their sum, so orders of an inactive project are not counted anywhere.
   const loadAllStatusCounts = useCallback(() => {
-    const ids = [ALL_PROJECTS, ...projects.map((p) => p.id)]
+    const ids = projects.map((p) => p.id)
     setLoadingCounts(Object.fromEntries(ids.map((id) => [id, true])))
 
     ids.forEach(async (id) => {
@@ -117,8 +119,24 @@ export function MeraProjectSelector({
 
   const isRefreshingStatus = Object.values(loadingCounts).some(Boolean)
 
+  // "All projects" = sum of the active projects' counts (not Mera's unscoped count,
+  // which also includes orders of inactive projects).
+  const allProjectsCounts = useMemo(() => {
+    const sum: Record<string, number> = {}
+    for (const p of projects) {
+      for (const [status, count] of Object.entries(statusCounts[p.id] ?? {})) {
+        sum[status] = (sum[status] ?? 0) + count
+      }
+    }
+    return sum
+  }, [projects, statusCounts])
+
   const renderStatusBadges = (projectId: string) => {
-    if (loadingCounts[projectId]) {
+    const isAll = projectId === ALL_PROJECTS
+    const loading = isAll ? projects.some((p) => loadingCounts[p.id]) : loadingCounts[projectId]
+    const failed = isAll ? projects.some((p) => countErrors[p.id]) : countErrors[projectId]
+
+    if (loading) {
       return (
         <div className="flex items-center gap-1 text-xs text-gray-500">
           <RefreshCw className="h-3 w-3 animate-spin" />
@@ -127,11 +145,11 @@ export function MeraProjectSelector({
       )
     }
 
-    if (countErrors[projectId]) {
+    if (failed) {
       return <div className="text-xs text-red-500">Failed to load status</div>
     }
 
-    const counts = statusCounts[projectId]
+    const counts = isAll ? allProjectsCounts : statusCounts[projectId]
     const entries = Object.entries(counts ?? {}).filter(([, count]) => count > 0)
     if (entries.length === 0) {
       return <div className="text-xs text-gray-500">No data</div>
