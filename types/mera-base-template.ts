@@ -44,11 +44,23 @@ export interface BaseTemplatePendingValue {
   image_link?: string
 }
 
+// Row condition (Mera 2026-12-14): one card, several rows that differ only by these, each its
+// own base template. source "" = personalization field field_name, "shipping" = shipping
+// method, "provider" = Bên in. values OR'ed, filters AND'ed (and AND'ed with the variant rule).
+export interface BaseTemplateFilter {
+  source?: "" | "shipping" | "provider"
+  field_name: string
+  operator: "equals" | "not_equals" | "contains" | "starts_with" | "ends_with"
+  values: string[]
+}
+
 export interface BaseTemplateVariant {
   variant_key: string
   match_conditions?: BaseTemplateMatchCondition[]
   // OR-of-AND. When present it REPLACES match_conditions as the variant's rule.
   condition_groups?: BaseTemplateMatchCondition[][]
+  // Row conditions; absent on older backends and on a card's "Còn lại" row.
+  filters?: BaseTemplateFilter[]
   // ISO alpha-2; absent = default card (every country)
   countries?: string[]
   base_template_design: string

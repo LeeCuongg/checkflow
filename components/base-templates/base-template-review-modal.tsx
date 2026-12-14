@@ -40,6 +40,7 @@ import {
   CATCH_ALL_LABEL,
   conditionLines,
   conditionSummary,
+  filterLine,
   countriesLabel,
   hasNewValues,
   isTypingTarget,
@@ -432,6 +433,7 @@ export function BaseTemplateReviewModal({
   const pendingValues = variant.pending_values ?? []
   const approved = variant.approved_signatures ?? []
   const lines = conditionLines(variant)
+  const rowCondition = filterLine(variant)
   const title = pt.display_name || pt.slug
   const summary = conditionSummary(variant)
 
@@ -630,8 +632,13 @@ export function BaseTemplateReviewModal({
               {/* 2. Match conditions */}
               <div className="bg-blue-50 rounded-lg p-3 border border-blue-200">
                 <h3 className="text-xs font-semibold text-blue-900 mb-1">2. Điều kiện khớp</h3>
+                {rowCondition && (
+                  <p className="mb-1 rounded bg-white/70 px-1.5 py-1 text-xs text-blue-900 break-words">
+                    <span className="font-semibold">Điều kiện dòng:</span> {rowCondition}
+                  </p>
+                )}
                 {lines.length === 0 ? (
-                  <p className="text-xs text-blue-800 italic">{CATCH_ALL_LABEL}</p>
+                  <p className="text-xs text-blue-800 italic">{rowCondition ? "Mọi variant" : CATCH_ALL_LABEL}</p>
                 ) : (
                   <ul className="space-y-0.5">
                     {lines.map((l, i) => (

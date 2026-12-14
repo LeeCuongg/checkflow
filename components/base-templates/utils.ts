@@ -1,4 +1,5 @@
 import type {
+  BaseTemplateFilter,
   BaseTemplateHistoryEntry,
   BaseTemplateMatchCondition,
   BaseTemplateProductType,
@@ -89,9 +90,32 @@ export function conditionLines(v: BaseTemplateVariant): string[] {
 
 export const CATCH_ALL_LABEL = "Mặc định / catch-all"
 
+const FILTER_OP_LABEL: Record<string, string> = {
+  equals: "=",
+  not_equals: "khác",
+  contains: "chứa",
+  starts_with: "bắt đầu bằng",
+  ends_with: "kết thúc bằng",
+}
+
+const filterSourceLabel = (f: BaseTemplateFilter) =>
+  f.source === "shipping" ? "Shipping" : f.source === "provider" ? "Provider" : f.field_name
+
+// Row conditions (Mera "Điều kiện" of a base-template row), AND'ed: "Provider = Snapfox · Shipping chứa express".
+// "" = no row condition (a plain card, or the card's "Còn lại" row).
+export function filterLine(v: BaseTemplateVariant): string {
+  return (v.filters ?? [])
+    .filter((f) => (f.values ?? []).some((x) => x.trim() !== ""))
+    .map((f) => `${filterSourceLabel(f)} ${FILTER_OP_LABEL[f.operator] ?? f.operator} ${f.values.filter((x) => x.trim() !== "").map((x) => `"${x}"`).join(" hoặc ")}`)
+    .join(" · ")
+}
+
 export function conditionSummary(v: BaseTemplateVariant): string {
   const lines = conditionLines(v)
-  return lines.length === 0 ? CATCH_ALL_LABEL : lines.join("  HOẶC  ")
+  const rows = filterLine(v)
+  if (lines.length === 0) return rows ? `Mọi variant · Dòng: ${rows}` : CATCH_ALL_LABEL
+  const base = lines.join("  HOẶC  ")
+  return rows ? `${base} · Dòng: ${rows}` : base
 }
 
 export const countriesLabel = (v: BaseTemplateVariant) =>
