@@ -231,6 +231,12 @@ export function OrderDetailsPanel({
                 <span className="font-medium">{order.country}</span>
               </div>
             )}
+            {order.shippingMethod && (
+              <div>
+                <span className="text-gray-600">Shipping method:</span>{" "}
+                <span className="font-medium">{order.shippingMethod}</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

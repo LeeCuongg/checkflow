@@ -15,6 +15,8 @@ export interface MeraShipping {
   state: string
   zip_code: string
   country: string
+  /** Shipping method the source declared (e.g. "Standard Shipping"); absent when unknown */
+  method?: string
 }
 
 export interface MeraPricing {

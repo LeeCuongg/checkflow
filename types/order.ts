@@ -17,6 +17,7 @@ export interface Order {
   productType?: string
   productName?: string
   country?: string
+  shippingMethod?: string // Mera only: shipping.method (e.g. "Standard Shipping")
   channel?: string // Mera only: etsy | shopify | amazon | manual
   shopId?: string // Mera only: myshopify subdomain for Shopify orders
   sourceLink?: string // Mera only: free text, holds the listing URL for Amazon orders
