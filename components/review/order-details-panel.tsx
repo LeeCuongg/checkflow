@@ -186,9 +186,9 @@ export function OrderDetailsPanel({
         <div className="p-4">
           <div className="flex items-center gap-2 mb-3">
             <FileText className="h-4 w-4 text-gray-600" />
-            <h3 className="text-sm font-semibold text-gray-900">Order Details</h3>
+            <h3 className="text-base font-semibold text-gray-900">Order Details</h3>
           </div>
-          <div className="grid grid-cols-1 gap-3 text-xs">
+          <div className="grid grid-cols-1 gap-3 text-sm">
             <div>
               <span className="text-gray-600">Designer:</span>{" "}
               <span className="font-medium">{order.designer || "N/A"}</span>
@@ -232,9 +232,8 @@ export function OrderDetailsPanel({
               </div>
             )}
             {order.shippingMethod && (
-              <div>
-                <span className="text-gray-600">Shipping method:</span>{" "}
-                <span className="font-medium">{order.shippingMethod}</span>
+              <div className="rounded-md border border-orange-300 bg-orange-100 px-3 py-2 text-orange-900">
+                Shipping method: <span className="font-bold">{order.shippingMethod}</span>
               </div>
             )}
           </div>
