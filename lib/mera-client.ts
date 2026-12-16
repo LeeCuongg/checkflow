@@ -2,6 +2,7 @@ import { MERA_API_URL, MERA_INTERNAL_API_KEY } from "@/lib/env"
 import { logServerError } from "@/lib/server-sentry"
 import type {
   MeraActor,
+  MeraAuditEvent,
   MeraBulkPatchItemsBody,
   MeraFacetField,
   MeraFacetFilters,
@@ -174,6 +175,26 @@ class MeraClient {
 
   async patchItem(actor: MeraActor, itemKey: string, body: MeraPatchItemBody): Promise<MeraOrderItem> {
     return this.request<MeraOrderItem>("PATCH", `/api/v2/order-items/${encodeURIComponent(itemKey)}`, { actor, body })
+  }
+
+  // Mera has no GET for a single item; the items of its order are the closest read.
+  async getOrderItems(actor: MeraActor, orderId: string): Promise<MeraOrderItem[]> {
+    const data = await this.request<{ items: MeraOrderItem[] | null }>(
+      "GET",
+      `/api/v2/orders/${encodeURIComponent(orderId)}/items`,
+      { actor }
+    )
+    return data.items ?? []
+  }
+
+  // Latest status changes of one item, newest first.
+  async getItemStatusHistory(actor: MeraActor, itemKey: string): Promise<MeraAuditEvent[]> {
+    const data = await this.request<{ events: MeraAuditEvent[] | null }>(
+      "GET",
+      `/api/v2/order-items/${encodeURIComponent(itemKey)}/history`,
+      { actor, params: { field: "status", entity: "order_item", limit: "10" } }
+    )
+    return data.events ?? []
   }
 
   async bulkPatchItems(

@@ -4,6 +4,25 @@ import type { Sheet } from "@/types/sheet"
 // Phạm vi lỗi khi Support bấm DESIGN ERROR: sai chữ/nội dung hay phần ảnh/bố cục/màu.
 export type RepairScope = "content" | "image"
 
+/** Somebody else changed an order's status after this user opened the list. */
+export interface ExternalStatusChange {
+  itemId: string
+  /** Status in the opened list */
+  from: string
+  /** Status in Mera now */
+  to: string
+  /** null when unknown */
+  by: string | null
+  at: string | null
+}
+
+/** A status change that would replace a colleague's, waiting for the user's answer. */
+export interface StatusOverwriteRequest {
+  change: ExternalStatusChange
+  newStatus: string
+  answer: (overwrite: boolean) => void
+}
+
 export interface OrderReviewModalProps {
   isOpen: boolean
   onClose: () => void
@@ -25,13 +44,18 @@ export interface OrderReviewModalProps {
   onPrevious: () => void
   onJumpToIndex: (index: number) => void // Added onJumpToIndex prop for direct navigation to specific order
   availableStatuses: string[]
-  onStatusUpdate: (newStatus: Order["status"], note?: string, changeType?: "design_error" | "customer_change") => void
+  onStatusUpdate: (newStatus: Order["status"], note?: string, changeType?: "design_error" | "customer_change") => Promise<boolean>
   reviewMode?: {
     isActive: boolean
     currentIndex: number
     orders: Order[]
   } | null
   isJumpLoading?: boolean // Added loading state for jump to order functionality
+  /** Mera only: the open order was changed by somebody else since the list was opened */
+  externalChange?: ExternalStatusChange | null
+  onNextUnchecked?: () => void
+  isFindingUnchecked?: boolean
+  overwriteRequest?: StatusOverwriteRequest | null
   // Sync state passed through from the review page (not used by the modal yet)
   syncStatus?: string
   pendingChanges?: number

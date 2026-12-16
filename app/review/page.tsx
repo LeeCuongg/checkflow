@@ -5,7 +5,8 @@ import { useOrderData } from "@/hooks/use-order-data"
 import { useMeraProjects } from "@/hooks/use-mera-projects"
 import { useMeraOrders } from "@/hooks/use-mera-orders"
 import { useMeraMutations } from "@/hooks/use-mera-mutations"
-import { adaptMeraOrders } from "@/lib/mera-adapter"
+import { findMeraItem, useMeraStatusGuard, type MeraReviewOrder } from "@/hooks/use-mera-status-guard"
+import { adaptMeraOrders, adaptMeraOrderWithItem, mapMeraStatus } from "@/lib/mera-adapter"
 import { SheetSelector } from "@/components/review/sheet-selector"
 import { MeraProjectSelector } from "@/components/review/mera-project-selector"
 import { OrderListHeader } from "@/components/review/order-list-header"
@@ -13,11 +14,13 @@ import { OrderList } from "@/components/review/order-list"
 import { SyncStatusIndicator } from "@/components/sync-status-indicator"
 import { BaseTemplateStatsCard } from "@/components/base-templates/base-template-stats-card"
 import type { Order } from "@/types/order"
-import type { MeraOrder, MeraListOrdersParams, MeraColumnFilter, MeraFacetFilters } from "@/types/mera-order"
+import type { ExternalStatusChange } from "@/types/order-review"
+import type { MeraOrder, MeraOrderItem, MeraListOrdersParams, MeraColumnFilter, MeraFacetFilters } from "@/types/mera-order"
 import { useMeraOrderFacets } from "@/hooks/use-mera-order-facets"
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect, useMemo, useRef } from "react"
 import { useToast } from "@/hooks/use-toast"
 import { OrderReviewModal } from "@/components/review/order-review-modal"
+import { StatusOverwriteDialog } from "@/components/review/status-overwrite-dialog"
 import { googleSheetsClient } from "@/lib/google-sheets-client"
 import { clearResolvedDesignLinks, confirmTargetStatus } from "@/utils/design-links"
 import { applyLargeOrderRule } from "@/utils/large-order"
@@ -34,6 +37,13 @@ const CHECKFLOW_TO_MERA_STATUS: Record<string, string> = {
   NEED_REPAIR: "NEED REPAIR",
   REPAIRED: "REPAIRED",
 }
+
+// An order in one of these waits for a checker, even when its status changed meanwhile
+// (e.g. the designer finished a repair).
+const WAITING_FOR_CHECK = ["DESIGNED", "REPAIRED"]
+
+// How many orders to ask Mera about at once when looking for the next unchecked one
+const NEXT_UNCHECKED_BATCH = 5
 
 export default function ReviewPage() {
   const router = useRouter()
@@ -253,6 +263,50 @@ export default function ReviewPage() {
     orders: Order[]
   } | null>(null)
 
+  // ── Changes made by colleagues while this user reviews (Mera) ──────────────
+  const { startSession, getKnown, recordOwnChange, checkLatest, askOverwrite, overwriteRequest } =
+    useMeraStatusGuard()
+  const [externalChange, setExternalChange] = useState<ExternalStatusChange | null>(null)
+  const [isFindingUnchecked, setIsFindingUnchecked] = useState(false)
+  const checkingBeforeSaveRef = useRef(false)
+  const currentReviewOrder: MeraReviewOrder | undefined = reviewMode?.orders[reviewMode.currentIndex]
+  const currentReviewItemIdRef = useRef<string | undefined>(undefined)
+  currentReviewItemIdRef.current = currentReviewOrder?.itemId
+
+  // Put Mera's newest copy of an item into the review list (links and note too, so a repaired
+  // order is judged on its new design). Never replaces a newer copy.
+  const applyLatestItem = (item: MeraOrderItem) => {
+    setReviewMode((prev) => {
+      if (!prev) return prev
+      let replaced = false
+      const orders = prev.orders.map((o) => {
+        const mera = (o as MeraReviewOrder)._mera
+        const current = findMeraItem(o)
+        if (o.itemId !== item.item_key || !mera || !current || current.version >= item.version) return o
+        replaced = true
+        const items = mera.items?.map((i) => (i.item_key === item.item_key ? item : i))
+        return adaptMeraOrderWithItem({ ...mera, items }, item)
+      })
+      return replaced ? { ...prev, orders } : prev
+    })
+  }
+
+  // The list is a copy taken at Start: ask Mera again each time an order is opened.
+  useEffect(() => {
+    setExternalChange(null)
+    if (dataSource !== "mera" || !currentReviewOrder) return
+    let cancelled = false
+    checkLatest(currentReviewOrder).then((check) => {
+      if (cancelled || !check) return
+      applyLatestItem(check.item)
+      setExternalChange(check.change)
+    })
+    return () => {
+      cancelled = true
+    }
+    // Once per opened order, not on every update of its data
+  }, [dataSource, currentReviewOrder?.itemId, checkLatest])
+
   const [isLoadingNewSheet, setIsLoadingNewSheet] = useState(false)
   const [isJumpLoading, setIsJumpLoading] = useState(false) // Added loading state for jumping to orders
 
@@ -456,11 +510,47 @@ export default function ReviewPage() {
     // The list on screen still belongs to the previous search until Mera answers
     if (dataSource === "mera" && (meraSearchPending || meraLoading)) return
 
+    if (dataSource === "mera") startSession(activeOrders)
     setReviewMode({
       isActive: true,
       currentIndex: 0,
       orders: activeOrders,
     })
+  }
+
+  // Somebody else already changed this order's status: what to do with ours.
+  // "write" = save it, "keep" = leave theirs, "same" = they already set the same status.
+  const settleChangedStatus = async (
+    change: ExternalStatusChange,
+    newStatus: Order["status"],
+  ): Promise<"write" | "keep" | "same"> => {
+    // A NEED REPAIR carries its own reason, so two of them are not the same result
+    if (change.to === newStatus && newStatus !== "NEED REPAIR") {
+      toast({
+        title: `#${change.itemId} đã là ${newStatus}`,
+        description: `${change.by ?? "Người khác"} đã chuyển trước đó, không cần lưu lại.`,
+      })
+      return "same"
+    }
+    return (await askOverwrite(change, newStatus)) ? "write" : "keep"
+  }
+
+  // Before saving: the order on screen may already show a status this user did not set and that
+  // was not in the list they opened. Saving it would not conflict in Mera, so ask here.
+  const checkBeforeSave = async (
+    order: MeraReviewOrder,
+    newStatus: Order["status"],
+  ): Promise<"write" | "keep" | "same"> => {
+    const known = getKnown(order.itemId)
+    if (!known || known.status === order.status) return "write"
+
+    let change = externalChange?.itemId === order.itemId ? externalChange : null
+    if (!change) {
+      const check = await checkLatest(order)
+      if (check && !check.change) return "write"
+      change = check?.change ?? { itemId: order.itemId, from: known.status, to: order.status, by: null, at: null }
+    }
+    return settleChangedStatus(change, newStatus)
   }
 
   // Mera-specific status update (item PATCH)
@@ -481,6 +571,8 @@ export default function ReviewPage() {
     const meraStatus = CHECKFLOW_TO_MERA_STATUS[newStatus] ?? newStatus
 
     const applySuccess = (updatedItem: { item_key: string; version: number }) => {
+      recordOwnChange(order.itemId, newStatus, updatedItem.version)
+      setExternalChange((prev) => (prev?.itemId === order.itemId ? null : prev))
       setReviewMode((prev) => {
         if (!prev) return prev
         return {
@@ -506,8 +598,10 @@ export default function ReviewPage() {
       meraFacetsRefetch()
     }
 
-    // Retry loop: mỗi lần 409 lấy version mới từ response và thử lại (tối đa 3 lần)
+    // Retry loop: mỗi lần 409 lấy version mới và thử lại (tối đa 3 lần). Nếu người khác đã đổi
+    // TRẠNG THÁI thì không tự ghi đè nữa mà hỏi trước; đổi field khác (note, link...) thì thử lại.
     let version = item.version
+    let expectedStatus = order.status
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const updatedItem = await meraPatchItem(
@@ -523,9 +617,35 @@ export default function ReviewPage() {
         applySuccess(updatedItem)
         return true
       } catch (err) {
-        const e = err as { isVersionConflict?: boolean; latest?: { item_key: string; version: number } }
+        const e = err as { isVersionConflict?: boolean; latest?: MeraOrderItem }
         if (e.isVersionConflict && e.latest) {
-          version = e.latest.version
+          if (mapMeraStatus(e.latest.status) === expectedStatus) {
+            version = e.latest.version
+            continue
+          }
+          const check = await checkLatest(order)
+          const latest = check?.item ?? e.latest
+          const latestStatus = mapMeraStatus(latest.status)
+          if (latestStatus !== expectedStatus && !check?.isSelf) {
+            const change = check?.change ?? {
+              itemId: order.itemId,
+              from: expectedStatus,
+              to: latestStatus,
+              by: null,
+              at: null,
+            }
+            applyLatestItem(latest)
+            if (currentReviewItemIdRef.current === order.itemId) setExternalChange(change)
+            const decision = await settleChangedStatus(change, newStatus)
+            if (decision !== "write") {
+              if (decision === "keep") toast({ title: `Giữ ${change.to} cho #${order.itemId}` })
+              meraRefetch()
+              meraFacetsRefetch()
+              return false
+            }
+          }
+          expectedStatus = latestStatus
+          version = latest.version
           continue
         }
         break
@@ -704,6 +824,38 @@ export default function ReviewPage() {
     }
   }
 
+  // Skip the orders somebody else finished since the list was opened
+  const handleNextUnchecked = async () => {
+    if (!reviewMode || isFindingUnchecked) return
+    const startItemId = currentReviewItemIdRef.current
+    setIsFindingUnchecked(true)
+    try {
+      for (let i = reviewMode.currentIndex + 1; i < reviewMode.orders.length; i += NEXT_UNCHECKED_BATCH) {
+        const batch = reviewMode.orders.slice(i, i + NEXT_UNCHECKED_BATCH)
+        const unchecked = await Promise.all(
+          batch.map(async (o) => {
+            if (getKnown(o.itemId)?.changedByMe) return false
+            const check = await checkLatest(o)
+            // Could not be checked: open it, the check runs again there
+            if (!check) return true
+            if (check.isSelf) return false
+            return !check.change || WAITING_FOR_CHECK.includes(check.status)
+          }),
+        )
+        // The user moved on while we were looking
+        if (currentReviewItemIdRef.current !== startItemId) return
+        const hit = unchecked.indexOf(true)
+        if (hit >= 0) {
+          await handleJumpToIndex(i + hit)
+          return
+        }
+      }
+      toast({ title: "Không còn đơn chưa check phía sau trong danh sách này" })
+    } finally {
+      setIsFindingUnchecked(false)
+    }
+  }
+
   const handleReviewAction = async (
     action: "confirm" | "send_mockup" | "need_repair" | "skip",
     repairType?: "design_error" | "customer_change",
@@ -715,6 +867,24 @@ export default function ReviewPage() {
     const currentOrder = reviewMode.orders[reviewMode.currentIndex]
 
     if (dataSource === "mera") {
+      if (action !== "skip") {
+        if (action === "need_repair" && !repairType) return
+        if (checkingBeforeSaveRef.current) return
+        checkingBeforeSaveRef.current = true
+        try {
+          const target: Order["status"] =
+            action === "need_repair"
+              ? "NEED REPAIR"
+              : action === "send_mockup"
+                ? "SEND MOCKUP"
+                : applyLargeOrderRule(currentOrder, confirmTargetStatus(currentOrder.designLink))
+          const decision = await checkBeforeSave(currentOrder, target)
+          if (decision === "keep") return
+          if (decision === "same") action = "skip"
+        } finally {
+          checkingBeforeSaveRef.current = false
+        }
+      }
       // Mera: navigate ngay lập tức, PATCH chạy ngầm
       if (action === "confirm" || action === "send_mockup") {
         const targetStatus: Order["status"] =
@@ -772,11 +942,21 @@ export default function ReviewPage() {
     newStatus: Order["status"],
     note?: string,
     changeType?: "design_error" | "customer_change",
-  ) => {
-    if (!reviewMode) return
+  ): Promise<boolean> => {
+    if (!reviewMode) return false
 
     const currentOrder = reviewMode.orders[reviewMode.currentIndex]
     newStatus = applyLargeOrderRule(currentOrder, newStatus)
+
+    if (dataSource === "mera") {
+      if (checkingBeforeSaveRef.current) return false
+      checkingBeforeSaveRef.current = true
+      try {
+        if ((await checkBeforeSave(currentOrder, newStatus)) !== "write") return false
+      } finally {
+        checkingBeforeSaveRef.current = false
+      }
+    }
 
     const success = dataSource === "mera"
       ? await handleMeraStatusUpdate(currentOrder as Order & { _mera?: MeraOrder }, newStatus, note, changeType)
@@ -795,6 +975,7 @@ export default function ReviewPage() {
         }
       })
     }
+    return success
   }
 
   const detectOrderChanges = (
@@ -998,8 +1179,15 @@ export default function ReviewPage() {
             onManualSync={triggerManualSync}
             reviewMode={reviewMode}
             isJumpLoading={isJumpLoading} // Pass loading state to modal
+            externalChange={externalChange}
+            onNextUnchecked={handleNextUnchecked}
+            isFindingUnchecked={isFindingUnchecked}
+            overwriteRequest={overwriteRequest}
           />
         )}
+        {/* The last order closes the review before its save finishes: the question still has to show.
+            While the review is open the modal renders it, so clicks in it do not close the modal. */}
+        {!reviewMode && overwriteRequest && <StatusOverwriteDialog request={overwriteRequest} />}
       </div>
     </div>
   )

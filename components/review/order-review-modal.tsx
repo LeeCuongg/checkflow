@@ -65,6 +65,8 @@ import { ImageViewer } from "./image-viewer"
 import { KeyboardShortcuts } from "./keyboard-shortcuts"
 import { OrderDetailsPanel } from "./order-details-panel"
 import { DesignCheckPanel } from "./design-check-panel"
+import { StatusOverwriteDialog } from "./status-overwrite-dialog"
+import { describeChangeAuthor } from "@/utils/status-change"
 import { DEFAULT_WIDTHS as BASE_DEFAULT_WIDTHS } from "@/constants/review-modal"
 
 // Left column starts at its minimum width (the resize clamp below); users drag it wider if needed.
@@ -117,6 +119,10 @@ export function OrderReviewModal({
   onStatusUpdate,
   reviewMode,
   isJumpLoading,
+  externalChange,
+  onNextUnchecked,
+  isFindingUnchecked,
+  overwriteRequest,
 }: OrderReviewModalProps) {
   const [viewMode, setViewMode] = useState<ViewMode>("float")
   const [activeTab, setActiveTab] = useState<ActiveTab>("mockup")
@@ -188,7 +194,7 @@ export function OrderReviewModal({
   const [pendingStatusChange, setPendingStatusChange] = useState<StatusChangeRequest | null>(null)
   // Read by the document keydown listener: while a confirmation is open, modal shortcuts pause.
   const statusConfirmOpenRef = useRef(false)
-  statusConfirmOpenRef.current = pendingStatusChange !== null
+  statusConfirmOpenRef.current = pendingStatusChange !== null || !!overwriteRequest
 
   // Every status change of this modal goes through here: it runs right away, or — for a NO NEED
   // DESIGN order — only after the checker confirms. The request (not a closure) is stored, so
@@ -200,6 +206,13 @@ export function OrderReviewModal({
     }
     runStatusChange(request)
   }
+
+  // The badge follows the order: a status loaded from Mera while the order is open shows at once.
+  const orderStatusRef = useRef(order.status)
+  orderStatusRef.current = order.status
+  useEffect(() => {
+    setCurrentStatus(order.status)
+  }, [order.itemId, order.status])
 
   // A pending confirmation belongs to the order it was raised on.
   useEffect(() => {
@@ -612,7 +625,7 @@ export function OrderReviewModal({
     requestStatusChange({ kind: "status", status: typedStatus })
   }
 
-  const applyStatusChange = (typedStatus: Order["status"]) => {
+  const applyStatusChange = async (typedStatus: Order["status"]) => {
     setCurrentStatus(typedStatus)
 
     if (typedStatus === "NEED REPAIR") {
@@ -624,7 +637,9 @@ export function OrderReviewModal({
     } else {
       const noteChanged = orderNote !== (order.orderNote || "")
       const noteToUpdate = noteChanged ? orderNote : order.orderNote
-      onStatusUpdate(typedStatus, noteToUpdate)
+      const saved = await onStatusUpdate(typedStatus, noteToUpdate)
+      // Not saved (failed, or the user kept a colleague's status): show the real one again
+      if (!saved) setCurrentStatus(orderStatusRef.current)
     }
   }
 
@@ -952,6 +967,35 @@ export function OrderReviewModal({
             </Button>
           </div>
         </div>
+
+        {externalChange && (
+          <div className="bg-red-50 border-b border-red-300 px-4 py-2" role="alert">
+            <div className="flex items-center gap-3">
+              <AlertTriangle className="h-5 w-5 text-red-600 flex-shrink-0" />
+              <p className="text-sm text-red-900 flex-1 min-w-0">
+                <span className="font-semibold">Đơn này đã có người đổi trạng thái</span> từ lúc bạn mở danh sách:{" "}
+                {externalChange.from} → <span className="font-semibold">{externalChange.to}</span>,{" "}
+                {describeChangeAuthor(externalChange)}.
+              </p>
+              {onNextUnchecked && currentIndex < totalCount - 1 && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onNextUnchecked}
+                  disabled={isFindingUnchecked}
+                  className="h-7 text-xs bg-white border-red-300 text-red-700 hover:bg-red-100 hover:text-red-800 flex-shrink-0"
+                >
+                  {isFindingUnchecked ? (
+                    <RefreshCw className="h-3 w-3 mr-1.5 animate-spin" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3 mr-1.5" />
+                  )}
+                  Sang đơn chưa check tiếp theo
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
 
         {noNeedDesignProductType && (
           <div className="bg-amber-50 border-b border-amber-200 px-4 py-2">
@@ -1409,6 +1453,8 @@ export function OrderReviewModal({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {overwriteRequest && <StatusOverwriteDialog request={overwriteRequest} />}
       </DialogContent>
     </Dialog>
   )

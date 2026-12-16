@@ -12,7 +12,7 @@ const STATUS_MAP: Record<string, Order["status"]> = {
   DESIGNED: "DESIGNED",
 }
 
-function mapStatus(meraStatus: string): Order["status"] {
+export function mapMeraStatus(meraStatus: string): Order["status"] {
   return STATUS_MAP[meraStatus] ?? (meraStatus as Order["status"])
 }
 
@@ -20,7 +20,7 @@ export function adaptMeraOrderWithItem(order: MeraOrder, item: MeraOrderItem): O
   return {
     itemId: item.item_key,
     sheetId: "__mera__",
-    status: mapStatus(item.status),
+    status: mapMeraStatus(item.status),
     // Item note only, the same field as Mera's "Order Note" column. Mera ingest copies the
     // buyer's message onto item.note (2026-12-10), so an order-level fallback would show a note
     // the Mera table does not — and a text the team already moved or rewrote on the item.
@@ -55,7 +55,7 @@ export function adaptMeraOrder(order: MeraOrder): Order & { _mera: MeraOrder } {
   return {
     itemId: order.order_id,
     sheetId: "__mera__",
-    status: mapStatus(order.status),
+    status: mapMeraStatus(order.status),
     orderNote: order.note || undefined,
     designer: order.designer?.name || undefined,
     designLink: undefined,

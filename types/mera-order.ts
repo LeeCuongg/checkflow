@@ -177,6 +177,30 @@ export interface MeraListOrdersResponse {
   status_counts?: Record<string, number>
 }
 
+/** One audit event of Mera (GET /api/v2/order-items/:item_key/history), newest first. */
+export interface MeraAuditEvent {
+  entity_type: string
+  changes: Array<{ path: string; from: unknown; to: unknown }> | null
+  actor: { type: string; id: string; email?: string }
+  at: string
+}
+
+/** Who moved an item to its current status. */
+export interface MeraStatusChangeInfo {
+  /** null = the account is unknown */
+  by: string | null
+  /** The signed-in user made the change */
+  is_self: boolean
+  at: string
+}
+
+/** GET /api/mera/order-items/[item_key] — the item as Mera has it right now. */
+export interface MeraItemLatestResponse {
+  item: MeraOrderItem
+  /** Only looked up when the status differs from `known_status`; null when not found. */
+  status_change: MeraStatusChangeInfo | null
+}
+
 export interface MeraPatchOrderBody {
   version: number
   note?: string
