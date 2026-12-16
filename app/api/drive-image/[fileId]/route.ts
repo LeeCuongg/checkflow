@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server"
+import sharp from "sharp"
 import { verifyImageToken } from "@/lib/image-token"
 import { getDriveAccessToken, invalidateDriveAccessToken, DriveAuthError } from "@/lib/google-drive-server"
 import { drivePreviewResponse } from "@/lib/drive-preview"
@@ -18,9 +19,14 @@ const ALLOWED_SIZES = [200, 400, 800, 1600, 2560, 4096]
 // cache entry scoped to one user — so the browser may keep it indefinitely.
 const IMMUTABLE_CACHE = "private, max-age=31536000, immutable"
 
+// Up to this size Drive's thumbnails are good even for the huge files.
+const RELIABLE_THUMBNAIL_SIZE = 800
+// What lib/drive-preview can read; for anything else (PSD, PDF…) Drive's thumbnail is all there is.
+const RENDERABLE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/tiff"])
+
 function upstreamUrl(fileId: string, size: number | null) {
   if (size) {
-    return `https://www.googleapis.com/drive/v3/files/${fileId}?fields=thumbnailLink,md5Checksum,modifiedTime,size&supportsAllDrives=true`
+    return `https://www.googleapis.com/drive/v3/files/${fileId}?fields=thumbnailLink,mimeType,md5Checksum,modifiedTime,size,imageMediaMetadata(width,height)&supportsAllDrives=true`
   }
   return `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`
 }
@@ -42,15 +48,50 @@ async function fetchFromDrive(fileId: string, size: number | null, accessToken: 
 
   const meta = await response.json()
 
-  // Drive generates no thumbnail for very large files. Never answer with the original bytes
+  const renderPreview = () =>
+    drivePreviewResponse(
+      { fileId, md5Checksum: meta.md5Checksum, modifiedTime: meta.modifiedTime, size: meta.size },
+      size,
+      accessToken,
+    )
+
+  // Drive may have no thumbnail for very large files. Never answer with the original bytes
   // here: at 28686x13745 px each <img> costs the browser ~1.6 GB of RAM, list tiles included.
-  if (!meta.thumbnailLink) {
-    const { md5Checksum, modifiedTime, size: bytes } = meta
-    return drivePreviewResponse({ fileId, md5Checksum, modifiedTime, size: bytes }, size, accessToken)
-  }
+  if (!meta.thumbnailLink) return renderPreview()
 
   // The thumbnail host serves the bytes off Google's CDN and needs no auth header.
-  return fetch(resizeThumbnailLink(meta.thumbnailLink, size))
+  const thumbnail = await fetch(resizeThumbnailLink(meta.thumbnailLink, size))
+
+  // Hours after the upload Drive can still come up with a thumbnail for such a file, but a poor
+  // one: fine up to ~1000 px, then a 404 or the same 1000 px image for every larger size.
+  if (size <= RELIABLE_THUMBNAIL_SIZE || !RENDERABLE_TYPES.has(meta.mimeType)) return thumbnail
+  if (!thumbnail.ok) return renderPreview()
+
+  const bytes = Buffer.from(await thumbnail.arrayBuffer())
+  if (await isLargeEnough(bytes, size, meta.imageMediaMetadata)) return imageResponse(bytes, thumbnail)
+
+  const preview = await renderPreview()
+  return preview.ok ? preview : imageResponse(bytes, thumbnail)
+}
+
+function imageResponse(bytes: Buffer, source: Response): Response {
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Content-Type": source.headers.get("content-type") || "image/jpeg",
+      "Content-Length": String(bytes.length),
+    },
+  })
+}
+
+/** False when the thumbnail is smaller than both the requested size and the original. */
+async function isLargeEnough(bytes: Buffer, size: number, original?: { width?: number; height?: number }) {
+  const meta = await sharp(bytes).metadata().catch(() => null)
+  if (!meta?.width || !meta.height) return true
+
+  const longest = Math.max(meta.width, meta.height)
+  const originalLongest = Math.max(original?.width ?? 0, original?.height ?? 0) || Infinity
+  // 2% slack for rounding.
+  return longest >= Math.min(size, originalLongest) * 0.98
 }
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ fileId: string }> }) {

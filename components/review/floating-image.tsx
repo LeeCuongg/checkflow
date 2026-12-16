@@ -5,6 +5,7 @@ import { useState, useRef, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { LazyImage } from "@/components/ui/lazy-image"
 import { ExternalLink, ZoomIn, ZoomOut, Maximize2, Grid3x3, Layers, ChevronLeft, ChevronRight } from "lucide-react"
+import { OriginalSize } from "./original-size"
 import type { Order } from "@/types/order"
 import type { ActiveTab } from "@/types/order-review"
 import { getImageUrl } from "@/utils/image-utils"
@@ -349,11 +350,12 @@ export function FloatingImage({
         className="bg-gray-100 border-b border-gray-300 px-3 py-2 flex items-center justify-between cursor-move select-none"
         onMouseDown={handleDragStart}
       >
-        <div className="flex items-center gap-2">
-          <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-2 h-2 bg-blue-500 rounded-full flex-shrink-0"></div>
           <span className="text-sm font-medium text-gray-700 capitalize">{activeTab}</span>
+          <OriginalSize url={originalSrc} className="text-xs text-gray-600 tabular-nums truncate" />
           {activeTab === "design" && designUrls.length > 1 && setDesignIndex && (
-            <div className="flex items-center gap-1 ml-1" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-1 ml-1 flex-shrink-0" onMouseDown={(e) => e.stopPropagation()}>
               <Button
                 size="sm"
                 variant="ghost"
@@ -378,7 +380,7 @@ export function FloatingImage({
             </div>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 flex-shrink-0">
           <Button
             size="sm"
             variant="ghost"

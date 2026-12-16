@@ -9,6 +9,7 @@ import type { Order } from "@/types/order"
 import type { ViewMode, ActiveTab } from "@/types/order-review"
 import { getImageUrl } from "@/utils/image-utils"
 import { FloatingImage } from "./floating-image"
+import { OriginalSize } from "./original-size"
 
 const GRID_MODE_KEY = "orderReviewGridMode"
 
@@ -162,6 +163,7 @@ function GridTile({
 
       <span className="absolute top-2 left-2 bg-black/75 text-white text-xs font-medium px-2 py-0.5 rounded select-none">
         {label}
+        <OriginalSize url={originalUrl} className="ml-1.5 font-normal tabular-nums" />
         {zoom > 1 && ` · ${Math.round(zoom * 100)}%`}
       </span>
 
@@ -733,6 +735,14 @@ export function ImageViewer({
                 {activeTab === "mockup" &&
                   renderBottomNav("mockup", safeMockupIndex, mockupUrls.length, goToPreviousMockup, goToNextMockup)}
 
+                {(activeTab === "mockup" || activeTab === "design") && (
+                  <OriginalSize
+                    url={activeTab === "mockup" ? currentMockupUrl : currentDesignUrl}
+                    label={activeTab === "mockup" ? "Mockup" : "Design"}
+                    className="absolute bottom-4 right-4 z-10 bg-black/75 text-white text-xs px-2 py-1 rounded tabular-nums select-none"
+                  />
+                )}
+
                 {zoom > 100 && (
                   <div className="absolute bottom-4 left-4 bg-black/75 text-white text-xs px-2 py-1 rounded">
                     Drag to pan • Scroll to zoom
@@ -902,6 +912,14 @@ export function ImageViewer({
                 {activeTab === "mockup" &&
                   renderBottomNav("mockup", safeMockupIndex, mockupUrls.length, goToPreviousMockup, goToNextMockup)}
 
+                {(activeTab === "mockup" || activeTab === "design") && (
+                  <OriginalSize
+                    url={activeTab === "mockup" ? currentMockupUrl : currentDesignUrl}
+                    label={activeTab === "mockup" ? "Mockup" : "Design"}
+                    className="absolute bottom-4 right-4 z-10 bg-black/75 text-white text-xs px-2 py-1 rounded tabular-nums select-none"
+                  />
+                )}
+
                 {zoom > 100 && (
                   <div className="absolute bottom-4 left-4 bg-black/75 text-white text-xs px-2 py-1 rounded">
                     Drag to pan • Scroll to zoom
@@ -972,7 +990,10 @@ export function ImageViewer({
       <div className="space-y-6 h-full">
         {images.map((img, index) => (
           <div key={index} className="space-y-2">
-            <h4 className="text-sm font-medium text-gray-700">{img.label}</h4>
+            <h4 className="text-sm font-medium text-gray-700">
+              {img.label}
+              <OriginalSize url={img.originalSrc} className="ml-2 text-xs font-normal text-gray-500 tabular-nums" />
+            </h4>
             <div
               className="relative bg-gray-50 rounded-lg flex items-center justify-center overflow-hidden"
               style={{ minHeight: "300px" }}

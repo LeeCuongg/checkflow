@@ -152,6 +152,38 @@ function buildUrl(fileId: string, token: string, { size, attempt }: DriveImageUr
   return `/api/drive-image/${fileId}?${params.toString()}`
 }
 
+export interface DriveImageSize {
+  width: number
+  height: number
+}
+
+const sizeCache = new Map<string, Promise<DriveImageSize | null>>()
+
+/** Pixel size of the original Drive file; null when the link is not a readable Drive image. */
+export function getDriveImageSize(url: string | null | undefined): Promise<DriveImageSize | null> {
+  const fileId = isDriveUrl(url) ? extractDriveFileId(url) : null
+  if (!fileId) return Promise.resolve(null)
+
+  const key = `${fileId}|${imageEpoch}`
+  const cached = sizeCache.get(key)
+  if (cached) return cached
+
+  const promise = (async () => {
+    const params = new URLSearchParams({ k: await getImageToken() })
+    if (imageEpoch) params.set("v", String(imageEpoch))
+    const response = await fetch(`/api/drive-image/${fileId}/info?${params.toString()}`)
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    return (await response.json()) as DriveImageSize
+  })().catch((error) => {
+    console.error("[drive-image] Failed to read the original size:", error)
+    sizeCache.delete(key)
+    return null
+  })
+
+  sizeCache.set(key, promise)
+  return promise
+}
+
 /** Synchronous variant — returns null when no image token is cached yet. */
 export function peekDriveImageUrl(url: string | null | undefined, options?: DriveImageUrlOptions): string | null {
   const fileId = extractDriveFileId(url)
