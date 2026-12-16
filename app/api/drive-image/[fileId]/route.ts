@@ -1,10 +1,13 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { verifyImageToken } from "@/lib/image-token"
 import { getDriveAccessToken, invalidateDriveAccessToken, DriveAuthError } from "@/lib/google-drive-server"
+import { drivePreviewResponse } from "@/lib/drive-preview"
 import { logServerError } from "@/lib/server-sentry"
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
+// The first view of a huge file downloads and downscales it (several seconds).
+export const maxDuration = 60
 
 const FILE_ID_PATTERN = /^[a-zA-Z0-9_-]{8,}$/
 // 200 = the small thumbnails (list rows, sample-order chips) — without it those requests 400
@@ -17,7 +20,7 @@ const IMMUTABLE_CACHE = "private, max-age=31536000, immutable"
 
 function upstreamUrl(fileId: string, size: number | null) {
   if (size) {
-    return `https://www.googleapis.com/drive/v3/files/${fileId}?fields=thumbnailLink&supportsAllDrives=true`
+    return `https://www.googleapis.com/drive/v3/files/${fileId}?fields=thumbnailLink,md5Checksum,modifiedTime,size&supportsAllDrives=true`
   }
   return `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media&supportsAllDrives=true`
 }
@@ -39,9 +42,12 @@ async function fetchFromDrive(fileId: string, size: number | null, accessToken: 
 
   const meta = await response.json()
 
-  // Files Drive never generated a thumbnail for (too large, unsupported format) still
-  // have to render — serve the original bytes rather than failing the request.
-  if (!meta.thumbnailLink) return fetchFromDrive(fileId, null, accessToken)
+  // Drive generates no thumbnail for very large files. Never answer with the original bytes
+  // here: at 28686x13745 px each <img> costs the browser ~1.6 GB of RAM, list tiles included.
+  if (!meta.thumbnailLink) {
+    const { md5Checksum, modifiedTime, size: bytes } = meta
+    return drivePreviewResponse({ fileId, md5Checksum, modifiedTime, size: bytes }, size, accessToken)
+  }
 
   // The thumbnail host serves the bytes off Google's CDN and needs no auth header.
   return fetch(resizeThumbnailLink(meta.thumbnailLink, size))
@@ -81,6 +87,11 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       invalidateDriveAccessToken(userId)
       accessToken = await getDriveAccessToken(userId)
       upstream = await fetchFromDrive(fileId, size, accessToken)
+    }
+
+    // Our own "cannot preview this file" picture — already logged, pass it through as is.
+    if (upstream.status === 422 && upstream.headers.get("content-type")?.startsWith("image/svg")) {
+      return upstream
     }
 
     if (!upstream.ok) {
