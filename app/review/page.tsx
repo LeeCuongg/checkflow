@@ -15,7 +15,7 @@ import { SyncStatusIndicator } from "@/components/sync-status-indicator"
 import { BaseTemplateStatsCard } from "@/components/base-templates/base-template-stats-card"
 import type { Order } from "@/types/order"
 import type { ExternalStatusChange } from "@/types/order-review"
-import type { MeraOrder, MeraOrderItem, MeraListOrdersParams, MeraColumnFilter, MeraFacetFilters } from "@/types/mera-order"
+import type { MeraOrder, MeraOrderItem, MeraListOrdersParams, MeraColumnFilter, MeraFacetFilters, MeraFacetResult } from "@/types/mera-order"
 import { useMeraOrderFacets } from "@/hooks/use-mera-order-facets"
 import { useState, useEffect, useMemo, useRef } from "react"
 import { useToast } from "@/hooks/use-toast"
@@ -117,7 +117,10 @@ export default function ReviewPage() {
     if (filters.productType?.length) out.product_type = { values: filters.productType, include_empty: false }
     if (filters.store?.length) out.store = { values: filters.store, include_empty: false }
     if (filters.shippingMethod?.length) {
-      out.shipping_method = { values: filters.shippingMethod, include_empty: false }
+      out.shipping_method = {
+        values: filters.shippingMethod.filter((m) => m !== "[Blank]"),
+        include_empty: filters.shippingMethod.includes("[Blank]"),
+      }
     }
     return Object.keys(out).length > 0 ? out : undefined
   }, [filters.designer, filters.productType, filters.store, filters.shippingMethod])
@@ -205,9 +208,13 @@ export default function ReviewPage() {
       ([...new Set(meraOrders.map((o) => o.productType).filter(Boolean))] as string[])
     const stores =
       meraFacets?.store?.values ?? ([...new Set(meraOrders.map((o) => o.store).filter(Boolean))] as string[])
-    const shippingMethods =
-      meraFacets?.shipping_method?.values ??
-      ([...new Set(meraOrders.map((o) => o.shippingMethod).filter(Boolean))] as string[])
+    const allShippingMethods = meraOrders.map((o) => o.shippingMethod)
+    const shippingMethods = meraFacets?.shipping_method
+      ? [...(meraFacets.shipping_method.has_empty ? ["[Blank]"] : []), ...meraFacets.shipping_method.values]
+      : [
+          ...(allShippingMethods.some((m) => !m || m.trim() === "") ? ["[Blank]"] : []),
+          ...new Set(allShippingMethods.filter((m): m is string => !!m && m.trim() !== "")),
+        ]
     return {
       statuses,
       designers: withSelected(designers, filters.designer),
@@ -226,20 +233,24 @@ export default function ReviewPage() {
     filters.shippingMethod,
   ])
 
-  // Items per designer / product type / store across every page, counted by Mera under the
-  // other active filters. null while unknown (not loaded yet, or a Mera backend that does not
-  // count) — then the options are listed without numbers rather than with page-only ones.
+  // Items per designer / product type / store / shipping method across every page, counted by
+  // Mera under the other active filters. null while unknown (not loaded yet, or a Mera backend
+  // that does not count) — then the options are listed without numbers rather than with
+  // page-only ones.
   const meraFacetCounts = useMemo(() => {
-    const designer = meraFacets?.designer
-    const productType = meraFacets?.product_type
-    const store = meraFacets?.store
-    const shippingMethod = meraFacets?.shipping_method
-    if (!designer?.counts || !productType?.counts || !store?.counts || !shippingMethod?.counts) return null
+    // Mera leaves `counts` out when a column has no value at all (every shipping method blank,
+    // say): that is "nothing to count", not "cannot count".
+    const countsOf = (f?: MeraFacetResult) => f?.counts ?? (f && f.values.length === 0 ? {} : undefined)
+    const designer = countsOf(meraFacets?.designer)
+    const productType = countsOf(meraFacets?.product_type)
+    const store = countsOf(meraFacets?.store)
+    const shippingMethod = countsOf(meraFacets?.shipping_method)
+    if (!designer || !productType || !store || !shippingMethod) return null
     return {
-      designerCounts: { ...designer.counts, "[Blank]": designer.empty_count ?? 0 },
-      productTypeCounts: productType.counts,
-      storeCounts: store.counts,
-      shippingMethodCounts: shippingMethod.counts,
+      designerCounts: { ...designer, "[Blank]": meraFacets?.designer?.empty_count ?? 0 },
+      productTypeCounts: productType,
+      storeCounts: store,
+      shippingMethodCounts: { ...shippingMethod, "[Blank]": meraFacets?.shipping_method?.empty_count ?? 0 },
     }
   }, [meraFacets])
 
@@ -265,7 +276,10 @@ export default function ReviewPage() {
       }
       if (filters.productType?.length && !filters.productType.includes(order.productType!)) return false
       if (filters.store?.length && !filters.store.includes(order.store!)) return false
-      if (filters.shippingMethod?.length && !filters.shippingMethod.includes(order.shippingMethod!)) return false
+      if (filters.shippingMethod?.length) {
+        const method = order.shippingMethod?.trim() ? order.shippingMethod : "[Blank]"
+        if (!filters.shippingMethod.includes(method)) return false
+      }
       // No search check here: Mera already searched every page (and matches fields this
       // page does not show, like the customer), so re-checking would hide its results.
       return true

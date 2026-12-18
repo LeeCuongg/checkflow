@@ -266,7 +266,51 @@ class MeraClient {
 
   // ── Base template review (checkflow /base-templates) ──
 
-  async listBaseTemplates(actor: MeraActor, params: BaseTemplateListParams): Promise<BaseTemplateListResponse> {
+  /**
+   * Ids of the projects Mera lists, which are only the ACTIVE ones (fulfill asks admin for
+   * status=active). Cached 5 minutes. null when unknown (the call failed or came back empty):
+   * the caller then keeps every project rather than hide all of them.
+   */
+  private activeProjectsCache: { ids: Set<string>; expiresAt: number } | null = null
+
+  private async activeProjectIds(actor: MeraActor): Promise<Set<string> | null> {
+    const now = Date.now()
+    if (this.activeProjectsCache && this.activeProjectsCache.expiresAt > now) return this.activeProjectsCache.ids
+    try {
+      const projects = await this.listProjects(actor)
+      if (!projects?.length) return null
+      const ids = new Set(projects.map((p) => p.id))
+      this.activeProjectsCache = { ids, expiresAt: now + 5 * 60 * 1000 }
+      return ids
+    } catch (err) {
+      logServerError(err as Error, { context: "MeraClient.activeProjectIds" })
+      return null
+    }
+  }
+
+  /**
+   * Drops the product types of projects turned inactive in Mera: the base-template list holds
+   * every project in its DB (IR Shopify, switched off 2026-12, still made 13 of 16 NEED REPAIR
+   * and ~780 CONFIRMED cards). `total` shrinks by what was dropped.
+   */
+  private async withoutInactiveProjects(
+    actor: MeraActor,
+    data: BaseTemplateListResponse
+  ): Promise<BaseTemplateListResponse> {
+    const active = await this.activeProjectIds(actor)
+    const items = data.items ?? []
+    if (!active) return data
+    const kept = items.filter((pt) => active.has(pt.project_id))
+    const removed = items.length - kept.length
+    if (removed === 0) return data
+    return { ...data, items: kept, total: Math.max(0, (data.total ?? items.length) - removed) }
+  }
+
+  // One page of Mera's list, as Mera answers it (inactive projects included).
+  private async fetchBaseTemplatePage(
+    actor: MeraActor,
+    params: BaseTemplateListParams
+  ): Promise<BaseTemplateListResponse> {
     const queryParams: Record<string, string> = {}
     if (params.project_id) queryParams.project_id = params.project_id
     if (params.status) queryParams.status = params.status
@@ -280,23 +324,31 @@ class MeraClient {
     return this.request<BaseTemplateListResponse>("GET", "/api/v1/base-templates", { actor, params: queryParams })
   }
 
+  // One page, without the product types of inactive projects.
+  async listBaseTemplates(actor: MeraActor, params: BaseTemplateListParams): Promise<BaseTemplateListResponse> {
+    return this.withoutInactiveProjects(actor, await this.fetchBaseTemplatePage(actor, params))
+  }
+
   /**
    * Every page of a base-template list, merged into one response (page 1, total_pages 1).
    * Mera paginates by product type and sorts by latest activity, so one page is not enough
    * once a project holds many templates: IR Shopify's ~1.5k REPAIRED cards (2026-12-10) pushed
    * every template with waiting orders past page 1. Only the first read honours nocache — it
    * rebuilds Mera's 60s cache, the following pages read that same snapshot. Capped at
-   * BASE_TEMPLATE_MAX_PAGES; `total` stays Mera's, so a capped read still shows as partial.
+   * BASE_TEMPLATE_MAX_PAGES; `total` stays Mera's (minus the inactive projects' product types
+   * that were read), so a capped read still shows as partial.
    */
   async listAllBaseTemplates(actor: MeraActor, params: BaseTemplateListParams): Promise<BaseTemplateListResponse> {
-    const first = await this.listBaseTemplates(actor, { ...params, page: 1 })
+    const first = await this.fetchBaseTemplatePage(actor, { ...params, page: 1 })
     const items = [...(first.items ?? [])]
     const pages = Math.min(first.total_pages ?? 1, BASE_TEMPLATE_MAX_PAGES)
     for (let page = 2; page <= pages; page++) {
-      const next = await this.listBaseTemplates(actor, { ...params, page, nocache: false })
+      const next = await this.fetchBaseTemplatePage(actor, { ...params, page, nocache: false })
       items.push(...(next.items ?? []))
     }
-    return { items, total: first.total ?? items.length, page: 1, page_size: items.length, total_pages: 1 }
+    const merged = { items, total: first.total ?? items.length, page: 1, page_size: items.length, total_pages: 1 }
+    const kept = await this.withoutInactiveProjects(actor, merged)
+    return { ...kept, page_size: kept.items.length }
   }
 
   async confirmBaseTemplate(

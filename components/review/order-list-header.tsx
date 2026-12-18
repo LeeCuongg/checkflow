@@ -420,7 +420,7 @@ export function OrderListHeader({
 
             {filters.shippingMethod?.map((method) => (
               <Badge key={method} variant="secondary" className="bg-cyan-50 text-cyan-700 border-cyan-200">
-                Shipping: {method}
+                Shipping: {method === "[Blank]" ? "(none)" : method}
               </Badge>
             ))}
 
@@ -628,7 +628,11 @@ export function OrderListHeader({
                   {renderFilterHeader("Shipping method", "shippingMethod", visibleShippingMethods)}
                   <div className="space-y-2 max-h-[28rem] overflow-y-auto">
                     {visibleShippingMethods
-                      .sort((a, b) => a.localeCompare(b))
+                      .sort((a, b) => {
+                        if (a === "[Blank]") return -1
+                        if (b === "[Blank]") return 1
+                        return a.localeCompare(b)
+                      })
                       .map((method) => (
                         <label
                           key={method}
@@ -648,7 +652,7 @@ export function OrderListHeader({
                               className="mr-3 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                             />
                             <span className="text-sm text-gray-700 truncate" title={method}>
-                              {method}
+                              {method === "[Blank]" ? "(No shipping method)" : method}
                             </span>
                           </div>
                           {showFacetCounts && (
