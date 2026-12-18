@@ -32,6 +32,7 @@ export interface OrderFilters {
   designer?: string[]
   productType?: string[]
   store?: string[]
+  shippingMethod?: string[] // Mera only
   dateRange?: {
     from: string
     to: string

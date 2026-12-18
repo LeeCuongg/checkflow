@@ -116,8 +116,11 @@ export default function ReviewPage() {
     }
     if (filters.productType?.length) out.product_type = { values: filters.productType, include_empty: false }
     if (filters.store?.length) out.store = { values: filters.store, include_empty: false }
+    if (filters.shippingMethod?.length) {
+      out.shipping_method = { values: filters.shippingMethod, include_empty: false }
+    }
     return Object.keys(out).length > 0 ? out : undefined
-  }, [filters.designer, filters.productType, filters.store])
+  }, [filters.designer, filters.productType, filters.store, filters.shippingMethod])
   const [meraParams, setMeraParams] = useState<MeraListOrdersParams>({
     page_size: 500,
     include_items: true,
@@ -180,7 +183,8 @@ export default function ReviewPage() {
   // Designer / product type / store come from Mera (every order matching the other filters).
   // Until that answer arrives — or if it fails — fall back to what the loaded page holds.
   const meraFilterOptions = useMemo(() => {
-    if (dataSource !== "mera") return { statuses: [], designers: [], productTypes: [], stores: [] }
+    if (dataSource !== "mera")
+      return { statuses: [], designers: [], productTypes: [], stores: [], shippingMethods: [] }
     const statuses = [...new Set(meraOrders.map((o) => o.status))]
     // Also include statuses from status_counts that may not be on current page
     Object.keys(meraStatusCounts).forEach((s) => {
@@ -201,13 +205,26 @@ export default function ReviewPage() {
       ([...new Set(meraOrders.map((o) => o.productType).filter(Boolean))] as string[])
     const stores =
       meraFacets?.store?.values ?? ([...new Set(meraOrders.map((o) => o.store).filter(Boolean))] as string[])
+    const shippingMethods =
+      meraFacets?.shipping_method?.values ??
+      ([...new Set(meraOrders.map((o) => o.shippingMethod).filter(Boolean))] as string[])
     return {
       statuses,
       designers: withSelected(designers, filters.designer),
       productTypes: withSelected(productTypes, filters.productType),
       stores: withSelected(stores, filters.store),
+      shippingMethods: withSelected(shippingMethods, filters.shippingMethod),
     }
-  }, [dataSource, meraOrders, meraStatusCounts, meraFacets, filters.designer, filters.productType, filters.store])
+  }, [
+    dataSource,
+    meraOrders,
+    meraStatusCounts,
+    meraFacets,
+    filters.designer,
+    filters.productType,
+    filters.store,
+    filters.shippingMethod,
+  ])
 
   // Items per designer / product type / store across every page, counted by Mera under the
   // other active filters. null while unknown (not loaded yet, or a Mera backend that does not
@@ -216,11 +233,13 @@ export default function ReviewPage() {
     const designer = meraFacets?.designer
     const productType = meraFacets?.product_type
     const store = meraFacets?.store
-    if (!designer?.counts || !productType?.counts || !store?.counts) return null
+    const shippingMethod = meraFacets?.shipping_method
+    if (!designer?.counts || !productType?.counts || !store?.counts || !shippingMethod?.counts) return null
     return {
       designerCounts: { ...designer.counts, "[Blank]": designer.empty_count ?? 0 },
       productTypeCounts: productType.counts,
       storeCounts: store.counts,
+      shippingMethodCounts: shippingMethod.counts,
     }
   }, [meraFacets])
 
@@ -246,6 +265,7 @@ export default function ReviewPage() {
       }
       if (filters.productType?.length && !filters.productType.includes(order.productType!)) return false
       if (filters.store?.length && !filters.store.includes(order.store!)) return false
+      if (filters.shippingMethod?.length && !filters.shippingMethod.includes(order.shippingMethod!)) return false
       // No search check here: Mera already searched every page (and matches fields this
       // page does not show, like the customer), so re-checking would hide its results.
       return true
@@ -1119,6 +1139,7 @@ export default function ReviewPage() {
             designerCounts={meraFacetCounts?.designerCounts}
             productTypeCounts={meraFacetCounts?.productTypeCounts}
             storeCounts={meraFacetCounts?.storeCounts}
+            shippingMethodCounts={meraFacetCounts?.shippingMethodCounts}
             searchPlaceholder="Search all orders by order ID, item ID, customer, store, or product type..."
             onRefresh={handleMeraRefresh}
           />

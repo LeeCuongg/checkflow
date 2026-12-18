@@ -29,11 +29,14 @@ interface OrderListHeaderProps {
     designers: string[]
     productTypes: string[]
     stores: string[]
+    /** Mera only. Left out (Google Sheets) = no Shipping method column. */
+    shippingMethods?: string[]
   }
   statusCounts?: Record<string, number>
   designerCounts?: Record<string, number>
   productTypeCounts?: Record<string, number>
   storeCounts?: Record<string, number>
+  shippingMethodCounts?: Record<string, number>
   /**
    * false = the designer / product type / store options are shown without counts
    * (Mera: the counts come from the backend, and an old backend does not send them).
@@ -63,6 +66,7 @@ export function OrderListHeader({
   designerCounts = {},
   productTypeCounts = {},
   storeCounts = {},
+  shippingMethodCounts = {},
   showFacetCounts = true,
   searchPlaceholder = "Search orders by ID, note, personalization, product, designer, or store...",
   syncStatus = "idle",
@@ -92,6 +96,7 @@ export function OrderListHeader({
       (filters.designer && filters.designer.length > 0) ||
       (filters.productType && filters.productType.length > 0) ||
       (filters.store && filters.store.length > 0) ||
+      (filters.shippingMethod && filters.shippingMethod.length > 0) ||
       filters.searchQuery ||
       filters.dateRange?.from ||
       filters.dateRange?.to
@@ -104,6 +109,7 @@ export function OrderListHeader({
     if (filters.designer && filters.designer.length > 0) count++
     if (filters.productType && filters.productType.length > 0) count++
     if (filters.store && filters.store.length > 0) count++
+    if (filters.shippingMethod && filters.shippingMethod.length > 0) count++
     if (filters.searchQuery) count++
     if (filters.dateRange?.from || filters.dateRange?.to) count++
     return count
@@ -159,10 +165,15 @@ export function OrderListHeader({
   const visibleStores = filterOptions.stores.filter(
     (store) => !showFacetCounts || (storeCounts[store] || 0) > 0 || filters.store?.includes(store),
   )
+  const showShippingMethod = filterOptions.shippingMethods !== undefined
+  const visibleShippingMethods = (filterOptions.shippingMethods ?? []).filter(
+    (method) =>
+      !showFacetCounts || (shippingMethodCounts[method] || 0) > 0 || filters.shippingMethod?.includes(method),
+  )
 
   const renderFilterHeader = (
     title: string,
-    key: "status" | "designer" | "productType" | "store",
+    key: "status" | "designer" | "productType" | "store" | "shippingMethod",
     options: string[],
     showSelectAll = true,
   ) => {
@@ -407,6 +418,12 @@ export function OrderListHeader({
               </Badge>
             ))}
 
+            {filters.shippingMethod?.map((method) => (
+              <Badge key={method} variant="secondary" className="bg-cyan-50 text-cyan-700 border-cyan-200">
+                Shipping: {method}
+              </Badge>
+            ))}
+
             {filters.searchQuery && (
               <Badge variant="secondary" className="bg-gray-50 text-gray-700 border-gray-200">
                 Search: "{filters.searchQuery}"
@@ -418,7 +435,13 @@ export function OrderListHeader({
         {/* Extended Filters Panel */}
         {showFilters && (
           <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div
+              className={`grid grid-cols-1 md:grid-cols-2 gap-4 ${
+                showShippingMethod
+                  ? "lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,0.8fr)_minmax(0,1.1fr)]"
+                  : "lg:grid-cols-4"
+              }`}
+            >
               {/* Status Filter */}
               <div>
                 {renderFilterHeader("Status", "status", visibleStatuses, false)}
@@ -453,7 +476,7 @@ export function OrderListHeader({
                           key={status}
                           className="flex items-center justify-between hover:bg-white rounded px-2 py-1 transition-colors"
                         >
-                          <div className="flex items-center">
+                          <div className="flex items-center min-w-0">
                             <input
                               type="checkbox"
                               checked={filters.status?.includes(status) || false}
@@ -495,7 +518,7 @@ export function OrderListHeader({
                         key={designer}
                         className="flex items-center justify-between hover:bg-white rounded px-2 py-1 transition-colors"
                       >
-                        <div className="flex items-center">
+                        <div className="flex items-center min-w-0">
                           <input
                             type="checkbox"
                             checked={filters.designer?.includes(designer) || false}
@@ -511,12 +534,12 @@ export function OrderListHeader({
                             }}
                             className="mr-3 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                           />
-                          <span className="text-sm text-gray-700">
+                          <span className="text-sm text-gray-700 truncate" title={designer}>
                             {designer === "[Blank]" ? "(No Designer)" : designer}
                           </span>
                         </div>
                         {showFacetCounts && (
-                          <Badge className="text-xs px-2 py-1 bg-green-100 text-green-700 border-green-200">
+                          <Badge className="ml-2 shrink-0 text-xs px-2 py-1 bg-green-100 text-green-700 border-green-200">
                             {designerCounts[designer] ?? 0}
                           </Badge>
                         )}
@@ -536,7 +559,7 @@ export function OrderListHeader({
                         key={type}
                         className="flex items-center justify-between hover:bg-white rounded px-2 py-1 transition-colors"
                       >
-                        <div className="flex items-center">
+                        <div className="flex items-center min-w-0">
                           <input
                             type="checkbox"
                             checked={filters.productType?.includes(type) || false}
@@ -572,7 +595,7 @@ export function OrderListHeader({
                         key={store}
                         className="flex items-center justify-between hover:bg-white rounded px-2 py-1 transition-colors"
                       >
-                        <div className="flex items-center">
+                        <div className="flex items-center min-w-0">
                           <input
                             type="checkbox"
                             checked={filters.store?.includes(store) || false}
@@ -585,10 +608,12 @@ export function OrderListHeader({
                             }}
                             className="mr-3 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
                           />
-                          <span className="text-sm text-gray-700">{store}</span>
+                          <span className="text-sm text-gray-700 truncate" title={store}>
+                            {store}
+                          </span>
                         </div>
                         {showFacetCounts && (
-                          <Badge className="text-xs px-2 py-1 bg-orange-100 text-orange-700 border-orange-200">
+                          <Badge className="ml-2 shrink-0 text-xs px-2 py-1 bg-orange-100 text-orange-700 border-orange-200">
                             {storeCounts[store] ?? 0}
                           </Badge>
                         )}
@@ -596,6 +621,46 @@ export function OrderListHeader({
                     ))}
                 </div>
               </div>
+
+              {/* Shipping Method Filter (Mera only) */}
+              {showShippingMethod && (
+                <div>
+                  {renderFilterHeader("Shipping method", "shippingMethod", visibleShippingMethods)}
+                  <div className="space-y-2 max-h-[28rem] overflow-y-auto">
+                    {visibleShippingMethods
+                      .sort((a, b) => a.localeCompare(b))
+                      .map((method) => (
+                        <label
+                          key={method}
+                          className="flex items-center justify-between hover:bg-white rounded px-2 py-1 transition-colors"
+                        >
+                          <div className="flex items-center min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={filters.shippingMethod?.includes(method) || false}
+                              onChange={(e) => {
+                                const current = filters.shippingMethod || []
+                                const next = e.target.checked
+                                  ? [...current, method]
+                                  : current.filter((m) => m !== method)
+                                onFiltersChange({ ...filters, shippingMethod: next.length > 0 ? next : undefined })
+                              }}
+                              className="mr-3 shrink-0 rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                            />
+                            <span className="text-sm text-gray-700 truncate" title={method}>
+                              {method}
+                            </span>
+                          </div>
+                          {showFacetCounts && (
+                            <Badge className="ml-2 shrink-0 text-xs px-2 py-1 bg-cyan-100 text-cyan-700 border-cyan-200">
+                              {shippingMethodCounts[method] ?? 0}
+                            </Badge>
+                          )}
+                        </label>
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

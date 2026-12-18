@@ -142,7 +142,7 @@ export interface MeraColumnFilter {
 }
 
 /** Columns whose filter options Order Review asks Mera for (POST /api/v2/orders/facet-values). */
-export const MERA_FACET_FIELDS = ["designer", "product_type", "store"] as const
+export const MERA_FACET_FIELDS = ["designer", "product_type", "store", "shipping_method"] as const
 export type MeraFacetField = (typeof MERA_FACET_FIELDS)[number]
 
 /** The filters a facet list is computed under — the same ones the order list is using. */
