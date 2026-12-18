@@ -139,6 +139,12 @@ class MeraClient {
     if (params.column_filters && Object.keys(params.column_filters).length > 0) {
       url.searchParams.set("column_filters", JSON.stringify(params.column_filters))
     }
+    // "All projects" = every ACTIVE project (Mera's own empty project_id also lists the ones
+    // turned off). A Mera that predates project_ids ignores it and lists every project.
+    if (!params.project_id) {
+      const active = await this.activeProjectIds(actor)
+      if (active) url.searchParams.set("project_ids", [...active].join(","))
+    }
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
@@ -163,9 +169,11 @@ class MeraClient {
     field: MeraFacetField,
     filters: MeraFacetFilters
   ): Promise<MeraFacetResult> {
+    // Same project scope as listOrders: without a project, only the active ones.
+    const active = filters.project_id ? null : await this.activeProjectIds(actor)
     return this.request<MeraFacetResult>("POST", "/api/v2/orders/facet-values", {
       actor,
-      body: { field, ...filters, with_counts: true },
+      body: { field, ...filters, ...(active ? { project_ids: [...active] } : {}), with_counts: true },
     })
   }
 
@@ -272,20 +280,30 @@ class MeraClient {
    * the caller then keeps every project rather than hide all of them.
    */
   private activeProjectsCache: { ids: Set<string>; expiresAt: number } | null = null
+  // The read in flight, shared by the calls that arrive meanwhile (the 4 facet columns at once).
+  private activeProjectsLoading: Promise<Set<string> | null> | null = null
 
   private async activeProjectIds(actor: MeraActor): Promise<Set<string> | null> {
-    const now = Date.now()
-    if (this.activeProjectsCache && this.activeProjectsCache.expiresAt > now) return this.activeProjectsCache.ids
-    try {
-      const projects = await this.listProjects(actor)
-      if (!projects?.length) return null
-      const ids = new Set(projects.map((p) => p.id))
-      this.activeProjectsCache = { ids, expiresAt: now + 5 * 60 * 1000 }
-      return ids
-    } catch (err) {
-      logServerError(err as Error, { context: "MeraClient.activeProjectIds" })
-      return null
+    if (this.activeProjectsCache && this.activeProjectsCache.expiresAt > Date.now()) {
+      return this.activeProjectsCache.ids
     }
+    if (!this.activeProjectsLoading) {
+      this.activeProjectsLoading = this.listProjects(actor)
+        .then((projects) => {
+          if (!projects?.length) return null
+          const ids = new Set(projects.map((p) => p.id))
+          this.activeProjectsCache = { ids, expiresAt: Date.now() + 5 * 60 * 1000 }
+          return ids
+        })
+        .catch((err) => {
+          logServerError(err as Error, { context: "MeraClient.activeProjectIds" })
+          return null
+        })
+        .finally(() => {
+          this.activeProjectsLoading = null
+        })
+    }
+    return this.activeProjectsLoading
   }
 
   /**
